@@ -90,7 +90,10 @@ export const useModerationStore = create<ModerationState>((set, get) => ({
       const data = await response.json();
       const incoming = Array.isArray(data.messages) ? data.messages : [];
       const normalized = incoming.map((msg: FlaggedMessage) => normalizeMessage(msg));
-      normalized.sort((a, b) => new Date(b.timestamp).valueOf() - new Date(a.timestamp).valueOf());
+      normalized.sort(
+        (a: FlaggedMessage, b: FlaggedMessage) =>
+          new Date(b.timestamp).valueOf() - new Date(a.timestamp).valueOf()
+      );
       set({
         flaggedMessages: normalized,
         selectedMessageId: normalized[0]?.messageId ?? null,
@@ -114,7 +117,10 @@ export const useModerationStore = create<ModerationState>((set, get) => ({
         updated = [normalized, ...updated];
       }
 
-      updated.sort((a, b) => new Date(b.timestamp).valueOf() - new Date(a.timestamp).valueOf());
+      updated.sort(
+        (a: FlaggedMessage, b: FlaggedMessage) =>
+          new Date(b.timestamp).valueOf() - new Date(a.timestamp).valueOf()
+      );
 
       return {
         flaggedMessages: updated,

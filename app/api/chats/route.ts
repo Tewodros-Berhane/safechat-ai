@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { emitToUser } from "@/lib/socket";
 import { createRealtimeNotification } from "@/lib/notifications";
 import { requireUser } from "@/lib/auth/guards";
@@ -39,7 +40,7 @@ const chatInclude = {
   user1: { select: chatUserSelect },
   user2: { select: chatUserSelect },
   messages: {
-    orderBy: { createdAt: "desc" },
+    orderBy: { createdAt: "desc" as const },
     take: 1,
     include: {
       user: { select: chatUserSelect },
@@ -51,10 +52,12 @@ const chatInclude = {
       },
     },
   },
-};
+} satisfies Prisma.ChatInclude;
+
+type ChatWithInclude = Prisma.ChatGetPayload<{ include: typeof chatInclude }>;
 
 function transformChat(
-  chat: Awaited<ReturnType<typeof prisma.chat.findFirst>>,
+  chat: ChatWithInclude | null,
   unreadCount = 0
 ) {
   if (!chat) {

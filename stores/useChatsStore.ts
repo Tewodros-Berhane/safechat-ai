@@ -101,7 +101,7 @@ interface ChatsState {
   
   // Utilities
   getChatById: (chatId: number) => Chat | undefined;
-  getOtherUser: (chat: Chat, currentUserId: number) => { id: number; username: string; profilePic: string | null } | null;
+  getOtherUser: (chat: Chat, currentUserId: number) => Chat["user1"] | Chat["user2"] | null;
   clearAll: () => void;
 }
 

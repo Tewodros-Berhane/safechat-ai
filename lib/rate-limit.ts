@@ -41,9 +41,7 @@ export async function rateLimit(options: RateLimitOptions): Promise<RateLimitRes
   const resetAt =
     typeof result.reset === "number"
       ? result.reset
-      : result.reset instanceof Date
-        ? result.reset.getTime()
-        : Date.now() + options.windowSeconds * 1000;
+      : Date.now() + options.windowSeconds * 1000;
 
   return {
     ok: result.success,

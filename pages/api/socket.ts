@@ -1,5 +1,7 @@
 import type { NextApiRequest } from "next";
 import type { NextApiResponse } from "next";
+import type { Server as NetServer } from "http";
+import type { Socket } from "net";
 import { Server as IOServer } from "socket.io";
 import { prisma } from "@/lib/prisma";
 import { emitPresenceUpdate, getUserRoom, setSocketServer } from "@/lib/socket";
@@ -13,8 +15,8 @@ export const config = {
 };
 
 type NextApiResponseServerIO = NextApiResponse & {
-  socket: NextApiResponse["socket"] & {
-    server: {
+  socket: Socket & {
+    server: NetServer & {
       io?: IOServer;
     };
   };

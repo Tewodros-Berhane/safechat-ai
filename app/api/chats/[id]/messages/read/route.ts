@@ -48,11 +48,15 @@ export async function POST(
       }
 
       const body = await request.json().catch(() => null);
-      const messageIds: number[] | undefined = Array.isArray(body?.messageIds)
+      const rawMessageIds: unknown[] = Array.isArray(body?.messageIds)
         ? body.messageIds
-            .map((id: unknown) => Number(id))
-            .filter((id): id is number => !Number.isNaN(id))
-        : undefined;
+        : [];
+      const messageIds =
+        rawMessageIds.length > 0
+          ? rawMessageIds
+              .map((id) => Number(id))
+              .filter((id: number): id is number => Number.isFinite(id))
+          : undefined;
 
       let targetIds = messageIds;
       if (!targetIds || targetIds.length === 0) {

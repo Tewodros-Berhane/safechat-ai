@@ -31,11 +31,16 @@ export async function getSessionFromCookies(): Promise<Session | null> {
 
     const exp = typeof decoded.exp === "number" ? decoded.exp : undefined;
     const numericId =
-      typeof decoded.sub === "string" ? Number(decoded.sub) : 0;
+      typeof decoded.id === "number"
+        ? decoded.id
+        : typeof decoded.sub === "string"
+          ? Number(decoded.sub)
+          : 0;
     const userId = Number.isNaN(numericId) ? 0 : numericId;
+    const role = typeof decoded.role === "string" ? decoded.role : "USER";
 
     return {
-      user: { email: decoded.email, id: userId },
+      user: { email: decoded.email, id: userId, role },
       expires: exp ? new Date(exp * 1000).toISOString() : new Date().toISOString(),
     };
   } catch (error) {
