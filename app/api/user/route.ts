@@ -49,12 +49,10 @@ export async function GET() {
         return withId(NextResponse.json({ error: "User not found" }, { status: 404 }));
       }
 
-      // Calculate total chat count
-      const chatCount =
-        (user._count.chats1 || 0) + (user._count.chats2 || 0);
-
       // Return user without passwordHash
       const { _count, ...userData } = user;
+      const chatCount =
+        (_count.chats1 || 0) + (_count.chats2 || 0);
 
       return withId(
         NextResponse.json({
@@ -110,7 +108,7 @@ export async function PATCH(request: NextRequest) {
           const parsed = parseProfileInput(body);
           username = parsed.username;
           email = parsed.email;
-        } catch (error) {
+        } catch {
           return withId(
             NextResponse.json({ error: "Invalid profile input" }, { status: 400 })
           );

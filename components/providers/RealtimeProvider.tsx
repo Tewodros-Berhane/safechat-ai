@@ -9,7 +9,7 @@ import {
   type Notification as NotificationItem,
 } from "@/stores/useNotificationsStore";
 import { useFriendsStore } from "@/stores/useFriendsStore";
-import { useModerationStore } from "@/stores/useModerationStore";
+import { useModerationStore, type FlaggedMessage } from "@/stores/useModerationStore";
 
 interface MessageEventPayload {
   chatId: number;
@@ -250,10 +250,10 @@ export default function RealtimeProvider() {
     socketInstance.on("notification:new", handleNotification);
     socketInstance.on("chat:new", handleNewChat);
     socketInstance.on("presence:update", handlePresence);
-    const handleModerationFlagged = (payload: unknown) => {
+    const handleModerationFlagged = (payload: FlaggedMessage) => {
       if (isModerator) {
         try {
-          addFlaggedMessage(payload as any);
+          addFlaggedMessage(payload);
         } catch (error) {
           console.error("Failed to process moderation event", error);
         }

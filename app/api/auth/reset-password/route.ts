@@ -22,7 +22,7 @@ export async function POST(req: Request) {
       let input: ReturnType<typeof parseResetInput>;
       try {
         input = parseResetInput(body);
-      } catch (error) {
+      } catch {
         return withId(
           NextResponse.json({ error: "Invalid reset request" }, { status: 400 })
         );

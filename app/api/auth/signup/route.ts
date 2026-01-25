@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       let input: ReturnType<typeof parseSignupInput>;
       try {
         input = parseSignupInput(body);
-      } catch (error) {
+      } catch {
         return withId(
           NextResponse.json({ error: "Invalid signup input" }, { status: 400 })
         );

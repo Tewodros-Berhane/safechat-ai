@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       let email: string;
       try {
         ({ email } = emailSchema.parse(body));
-      } catch (error) {
+      } catch {
         return withId(
           NextResponse.json({ error: "Email is required" }, { status: 400 })
         );

@@ -27,7 +27,7 @@ export const authOptions: NextAuthOptions = {
         let input: ReturnType<typeof parseLoginInput>;
         try {
           input = parseLoginInput(credentials ?? {});
-        } catch (error) {
+        } catch {
           throw new Error("Missing email or password");
         }
 
@@ -92,7 +92,7 @@ export const authOptions: NextAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
 };
 
-const handler = NextAuth(authOptions);
+const handler = NextAuth(authOptions) as (req: Request) => Promise<NextResponse>;
 
 const wrapAuthHandler = async (method: string, request: Request) => {
   const requestId = createRequestId();
@@ -101,7 +101,7 @@ const wrapAuthHandler = async (method: string, request: Request) => {
 
   return withTiming(route, async () => {
     try {
-      const response = (await handler(request as any)) as NextResponse;
+      const response = await handler(request);
       return withId(response);
     } catch (error) {
       logError(error, { requestId, route });

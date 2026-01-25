@@ -3,7 +3,7 @@
 import { useState, useRef } from "react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { Camera, User, X } from "lucide-react";
+import { Camera, X } from "lucide-react";
 import { format } from "date-fns";
 import { getPresenceInfo } from "@/lib/presence";
 import { getRoleLabel } from "@/lib/roles";
@@ -38,7 +38,6 @@ export default function ProfileSidebar({
   chatCount = 0,
   onPhotoChange,
   photoPreview,
-  pendingPhotoFile,
   onCancelPhotoPreview,
 }: ProfileSidebarProps) {
   const [isHovering, setIsHovering] = useState(false);

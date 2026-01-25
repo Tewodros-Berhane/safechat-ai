@@ -136,6 +136,7 @@ export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarP
   } = useChatsStore();
   const { user } = useUserStore();
   const { sendFriendRequest } = useFriendsStore();
+  const userId = user?.id;
 
   const [isNewChatOpen, setIsNewChatOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -145,10 +146,10 @@ export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarP
   const [requestingUserId, setRequestingUserId] = useState<number | null>(null);
 
   const getExistingChatWithUser = (userId: number) => {
-    if (!user) return null;
+    if (!userId) return null;
     return (
       chats.find((chat) => {
-        const otherUser = getOtherUser(chat, user.id);
+        const otherUser = getOtherUser(chat, userId);
         return otherUser?.id === userId;
       }) || null
     );
@@ -163,14 +164,14 @@ export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarP
   }, [selectedChat, setSelectedChat]);
 
   const chatEntries = useMemo(() => {
-    if (!user) {
+    if (!userId) {
       return chats.map((chat) => ({ chat, otherUser: null }));
     }
     return chats.map((chat) => ({
       chat,
-      otherUser: getOtherUser(chat, user.id),
+      otherUser: getOtherUser(chat, userId),
     }));
-  }, [chats, getOtherUser, user?.id]);
+  }, [chats, getOtherUser, userId]);
 
   useEffect(() => {
     if (!isNewChatOpen) {

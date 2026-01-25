@@ -49,7 +49,7 @@ export async function GET(request: Request) {
 }
 
 // POST mark all notifications as read
-export async function POST(request: Request) {
+export async function POST() {
   const requestId = createRequestId();
   const route = "POST /api/notifications";
   const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);

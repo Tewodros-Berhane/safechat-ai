@@ -18,12 +18,6 @@ export default function ProfilePage() {
   const [isEditMode, setIsEditMode] = useState(false);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [pendingPhotoFile, setPendingPhotoFile] = useState<File | null>(null);
-  const [preferences, setPreferences] = useState({
-    twoFactorEnabled: false,
-    darkMode: false,
-    aiModerationReports: true,
-    notificationEmails: true,
-  });
 
   useEffect(() => {
     if (!user) {
@@ -161,32 +155,6 @@ export default function ProfilePage() {
     setPendingPhotoFile(null);
   };
 
-  const handleTwoFactorToggle = (enabled: boolean) => {
-    setPreferences((prev) => ({ ...prev, twoFactorEnabled: enabled }));
-    toast.success(enabled ? "Two-factor authentication enabled" : "Two-factor authentication disabled");
-  };
-
-  const handleDarkModeToggle = (enabled: boolean) => {
-    setPreferences((prev) => ({ ...prev, darkMode: enabled }));
-    toast.success(enabled ? "Dark mode enabled" : "Dark mode disabled");
-  };
-
-  const handleAiModerationToggle = (enabled: boolean) => {
-    setPreferences((prev) => ({ ...prev, aiModerationReports: enabled }));
-    toast.success(
-      enabled
-        ? "AI moderation reports enabled"
-        : "AI moderation reports disabled"
-    );
-  };
-
-  const handleNotificationEmailsToggle = (enabled: boolean) => {
-    setPreferences((prev) => ({ ...prev, notificationEmails: enabled }));
-    toast.success(
-      enabled ? "Notification emails enabled" : "Notification emails disabled"
-    );
-  };
-
   return (
     <div className="min-h-screen bg-[#F9FAFB] py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-7xl mx-auto">
@@ -269,6 +237,7 @@ export default function ProfilePage() {
               {/* Right Content Area */}
               <div className="flex-1 space-y-6">
                 <ProfileForm
+                  key={`${user.username}:${user.email}`}
                   isEditMode={isEditMode}
                   username={user.username}
                   email={user.email}

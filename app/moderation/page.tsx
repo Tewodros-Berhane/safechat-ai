@@ -29,11 +29,8 @@ export default function ModerationPage() {
   const getFilteredMessages = useModerationStore((state) => state.getFilteredMessages);
   const getStats = useModerationStore((state) => state.getStats);
 
-  const filteredMessages = useMemo(
-    () => getFilteredMessages(),
-    [getFilteredMessages, filters, flaggedMessages]
-  );
-  const stats = useMemo(() => getStats(), [getStats, flaggedMessages]);
+  const filteredMessages = getFilteredMessages();
+  const stats = getStats();
   const selectedMessage = useMemo(
     () => flaggedMessages.find((message) => message.messageId === selectedMessageId) ?? null,
     [flaggedMessages, selectedMessageId]

@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { User, Mail, Calendar, Shield, CheckCircle2 } from "lucide-react";
+import { User, Mail, Calendar, Shield } from "lucide-react";
 import { format } from "date-fns";
 import { getRoleLabel } from "@/lib/roles";
 
@@ -30,10 +30,6 @@ export default function ProfileForm({
     username,
     email,
   });
-
-  useEffect(() => {
-    setFormData({ username, email });
-  }, [username, email]);
 
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));

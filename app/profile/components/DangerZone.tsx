@@ -35,7 +35,7 @@ export default function DangerZone() {
       setIsDeleteDialogOpen(false);
       setConfirmText("");
       // TODO: Redirect to login or handle logout
-    } catch (error) {
+    } catch {
       toast.error("Failed to delete account. Please try again.");
     }
   };
