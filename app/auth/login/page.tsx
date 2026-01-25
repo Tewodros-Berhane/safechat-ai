@@ -53,9 +53,7 @@ export default function LoginPage() {
     // Route by role
     const session = await getSession();
     const role = session?.user?.role;
-    if (role === "ADMIN") {
-      router.push("/admin");
-    } else if (role === "MODERATOR") {
+    if (role === "MODERATOR") {
       router.push("/moderation");
     } else {
       router.push("/chat");

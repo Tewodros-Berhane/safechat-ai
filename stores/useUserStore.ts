@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-export type UserRole = "USER" | "MODERATOR" | "ADMIN";
+export type UserRole = "USER" | "MODERATOR";
 
 export interface User {
   id: number;

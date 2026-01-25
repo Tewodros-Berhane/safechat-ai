@@ -9,6 +9,7 @@ import {
   type Notification as NotificationItem,
 } from "@/stores/useNotificationsStore";
 import { useFriendsStore } from "@/stores/useFriendsStore";
+import { useModerationStore } from "@/stores/useModerationStore";
 
 interface MessageEventPayload {
   chatId: number;
@@ -39,7 +40,7 @@ interface PresencePayload {
 let socket: Socket | null = null;
 let audioContext: AudioContext | null = null;
 
-const getSocket = () => {
+export const getSocket = () => {
   if (!socket) {
     socket = io({
       path: "/api/socket",
@@ -83,6 +84,8 @@ const playNotificationTone = () => {
 
 export default function RealtimeProvider() {
   const user = useUserStore((state) => state.user);
+  const addFlaggedMessage = useModerationStore((state) => state.addFlaggedMessage);
+  const isModerator = user?.role === "MODERATOR";
 
   useEffect(() => {
     fetch("/api/socket").catch(() => {});
@@ -237,6 +240,18 @@ export default function RealtimeProvider() {
     socketInstance.on("notification:new", handleNotification);
     socketInstance.on("chat:new", handleNewChat);
     socketInstance.on("presence:update", handlePresence);
+    const handleModerationFlagged = (payload: unknown) => {
+      if (isModerator) {
+        try {
+          addFlaggedMessage(payload as any);
+        } catch (error) {
+          console.error("Failed to process moderation event", error);
+        }
+      }
+    };
+    if (isModerator) {
+      socketInstance.on("moderation:flagged", handleModerationFlagged);
+    }
 
     return () => {
       socketInstance.off("message:new", handleMessage);
@@ -244,8 +259,11 @@ export default function RealtimeProvider() {
       socketInstance.off("notification:new", handleNotification);
       socketInstance.off("chat:new", handleNewChat);
       socketInstance.off("presence:update", handlePresence);
+      if (isModerator) {
+        socketInstance.off("moderation:flagged", handleModerationFlagged);
+      }
     };
-  }, [user]);
+  }, [addFlaggedMessage, isModerator, user]);
 
   return null;
 }

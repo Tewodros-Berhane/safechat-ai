@@ -5,6 +5,11 @@ import { cookies } from "next/headers";
 import { decode } from "next-auth/jwt";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
+import {
+  buildMessageContext,
+  emitFlaggedMessageToModerators,
+  runModerationCheck,
+} from "@/lib/moderation";
 
 const participantSelect = {
   select: {
@@ -34,6 +39,25 @@ const serializeUser = (
       lastSeen: user.lastSeen ? user.lastSeen.toISOString() : null,
     } as SerializedParticipant)
     : undefined;
+
+const messageInclude = {
+  user: {
+    select: {
+      id: true,
+      username: true,
+      profilePic: true,
+      isPrivate: true,
+      isOnline: true,
+      lastSeen: true,
+    },
+  },
+  readReceipts: {
+    select: {
+      userId: true,
+      readAt: true,
+    },
+  },
+};
 
 // Helper function to get session from token
 async function getSessionFromRequest() {
@@ -277,51 +301,72 @@ export async function POST(
     }
 
     // Create the message
-    const message = await prisma.message.create({
+    let message = await prisma.message.create({
       data: {
         chatId,
         userId: user.id,
         messageText: messageText.trim(),
       },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            profilePic: true,
-            isPrivate: true,
-            isOnline: true,
-            lastSeen: true,
-          },
-        },
-        readReceipts: {
-          select: {
-            userId: true,
-            readAt: true,
-          },
-        },
-      },
+      include: messageInclude,
     });
 
-    // ⚠️ TODO: FASTAPI AI MODERATION INTEGRATION - USER SIDE
-    // Send message to FastAPI endpoint for AI moderation analysis
-    // POST to: process.env.FASTAPI_MODERATION_URL || 'http://localhost:8000/api/moderate'
-    // Payload: {
-    //   messageId: message.id,
-    //   messageText: message.messageText,
-    //   userId: user.id,
-    //   chatId: chatId,
-    //   timestamp: message.createdAt
-    // }
-    // Expected response: {
-    //   isFlagged: boolean,
-    //   toxicityScore: number,
-    //   toxicityCategory: string | null,
-    //   emotion: string | null,
-    //   shouldBlock: boolean  // if true, delete the message and notify user
-    // }
-    // If isFlagged=true, update message in database and send to moderator dashboard via WebSocket
-    // ⚠️ END FASTAPI INTEGRATION
+    // Fire-and-forget moderation after persisting to reduce send latency
+    const runModeration = async () => {
+      try {
+        const moderationResult = await runModerationCheck(message.messageText);
+        if (!moderationResult) {
+          return;
+        }
+
+        const updated = await prisma.message.update({
+          where: { id: message.id },
+          data: {
+            isFlagged: moderationResult.isFlagged,
+            toxicityScore: moderationResult.score,
+            toxicityCategory: moderationResult.category,
+          },
+          include: messageInclude,
+        });
+
+        if (moderationResult.isFlagged) {
+          await prisma.flaggedMessage.upsert({
+            where: { messageId: message.id },
+            update: {
+              toxicityCategory: moderationResult.category,
+              confidence: moderationResult.score,
+              flaggedById: null,
+            },
+            create: {
+              messageId: message.id,
+              userId: user.id,
+              toxicityCategory: moderationResult.category,
+              confidence: moderationResult.score,
+            },
+          });
+
+          const context = await buildMessageContext(chatId, 6);
+          const senderLabel = user.username || user.email || `User ${user.id}`;
+          await emitFlaggedMessageToModerators({
+            chatId,
+            messageId: message.id,
+            sender: senderLabel,
+            senderId: user.id,
+            text: updated.messageText,
+            score: moderationResult.score,
+            category: moderationResult.category,
+            timestamp: updated.createdAt.toISOString(),
+            status: "pending",
+            origin: "ai",
+            aiSummary: moderationResult.summary,
+            context,
+          });
+        }
+      } catch (error) {
+        console.error("Error while running moderation pipeline:", error);
+      }
+    };
+    // Intentionally not awaited to avoid blocking user send latency
+    void runModeration();
 
     // Update chat's updatedAt timestamp
     await prisma.chat.update({
@@ -380,4 +425,3 @@ export async function POST(
     );
   }
 }
-

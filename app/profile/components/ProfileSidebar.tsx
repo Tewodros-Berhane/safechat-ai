@@ -15,7 +15,7 @@ interface ProfileSidebarProps {
   isPrivate?: boolean;
    isOnline?: boolean;
    lastSeen?: string | null;
-  role: "USER" | "MODERATOR" | "ADMIN";
+  role: "USER" | "MODERATOR";
   dateJoined: Date;
   chatCount?: number;
   onPhotoChange?: (file: File) => void;
@@ -57,8 +57,6 @@ export default function ProfileSidebar({
 
   const getRoleLabel = (role: string) => {
     switch (role) {
-      case "ADMIN":
-        return "Administrator";
       case "MODERATOR":
         return "Moderator";
       default:

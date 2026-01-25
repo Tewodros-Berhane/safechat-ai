@@ -44,10 +44,10 @@ async function getSessionFromRequest() {
 }
 
 export async function getCurrentSessionUser(): Promise<User | null> {
-  let session = await getServerSession(authOptions);
+  let session = (await getServerSession(authOptions)) as any;
 
   if (!session) {
-    session = await getSessionFromRequest();
+    session = (await getSessionFromRequest()) as any;
   }
 
   if (!session?.user?.email) {
@@ -59,9 +59,9 @@ export async function getCurrentSessionUser(): Promise<User | null> {
   });
 }
 
-export async function requireAdminUser(): Promise<User | null> {
+export async function requireModeratorUser(): Promise<User | null> {
   const user = await getCurrentSessionUser();
-  if (!user || user.role !== Role.ADMIN) {
+  if (!user || user.role !== Role.MODERATOR) {
     return null;
   }
   return user;

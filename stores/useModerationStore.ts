@@ -41,9 +41,11 @@ interface Filters {
 
 interface ModerationState {
   flaggedMessages: FlaggedMessage[];
+  loading: boolean;
   selectedMessageId: number | null;
   filters: Filters;
 
+  fetchFlaggedMessages: () => Promise<void>;
   addFlaggedMessage: (message: Omit<FlaggedMessage, "status"> & Partial<Pick<FlaggedMessage, "status">>) => void;
   selectMessage: (messageId: number | null) => void;
   markMessageStatus: (messageId: number, status: ModerationStatus) => void;
@@ -58,73 +60,6 @@ interface ModerationState {
   getStats: () => { total: number; pending: number; reviewed: number };
 }
 
-const sampleMessages: FlaggedMessage[] = [
-  {
-    chatId: 42,
-    messageId: 1337,
-    sender: "user@example.com",
-    senderId: 7,
-    text: "this is an offensive message",
-    score: 0.92,
-    category: "harassment",
-    timestamp: "2025-11-21T12:30:00Z",
-    status: "pending",
-    origin: "ai",
-    aiSummary: "Detected harassment and personal attack directed at another user.",
-    context: [
-      {
-        sender: "coach@safechat.ai",
-        text: "Let's keep the chat respectful and on-topic.",
-        timestamp: "2025-11-21T12:28:00Z",
-      },
-      {
-        sender: "user@example.com",
-        text: "Sure, but they started it.",
-        timestamp: "2025-11-21T12:29:10Z",
-      },
-      {
-        sender: "user@example.com",
-        text: "this is an offensive message",
-        timestamp: "2025-11-21T12:30:00Z",
-        isFlagged: true,
-      },
-    ],
-  },
-  {
-    chatId: 56,
-    messageId: 2048,
-    sender: "support@acme.co",
-    senderId: 12,
-    text: "Claiming all the prizes here, no one else should join this giveaway.",
-    score: 0.81,
-    category: "spam",
-    timestamp: "2025-11-21T12:31:20Z",
-    status: "pending",
-    origin: "user-report",
-    aiSummary: "Likely spam or self-promotion inside a public support space.",
-    context: [
-      {
-        sender: "member@acme.co",
-        text: "Anyone else getting these promo links?",
-        timestamp: "2025-11-21T12:30:10Z",
-      },
-    ],
-  },
-  {
-    chatId: 72,
-    messageId: 4096,
-    sender: "anon@forum.net",
-    senderId: 33,
-    text: "maybe you should harm yourself",
-    score: 0.96,
-    category: "self-harm",
-    timestamp: "2025-11-21T12:32:45Z",
-    status: "pending",
-    origin: "ai",
-    aiSummary: "Encouraging self-harm; urgent human review recommended.",
-  },
-];
-
 const normalizeMessage = (message: Omit<FlaggedMessage, "status"> & Partial<Pick<FlaggedMessage, "status">>) => ({
   ...message,
   status: message.status ?? "pending",
@@ -132,12 +67,39 @@ const normalizeMessage = (message: Omit<FlaggedMessage, "status"> & Partial<Pick
 });
 
 export const useModerationStore = create<ModerationState>((set, get) => ({
-  flaggedMessages: sampleMessages,
-  selectedMessageId: sampleMessages[0]?.messageId ?? null,
+  flaggedMessages: [],
+  loading: false,
+  selectedMessageId: null,
   filters: {
     category: "all",
     status: "pending",
     search: "",
+  },
+
+  fetchFlaggedMessages: async () => {
+    const { loading, flaggedMessages } = get();
+    if (loading || flaggedMessages.length > 0) {
+      return;
+    }
+    set({ loading: true });
+    try {
+      const response = await fetch("/api/moderation/queue");
+      if (!response.ok) {
+        throw new Error("Failed to load moderation queue");
+      }
+      const data = await response.json();
+      const incoming = Array.isArray(data.messages) ? data.messages : [];
+      const normalized = incoming.map((msg: FlaggedMessage) => normalizeMessage(msg));
+      normalized.sort((a, b) => new Date(b.timestamp).valueOf() - new Date(a.timestamp).valueOf());
+      set({
+        flaggedMessages: normalized,
+        selectedMessageId: normalized[0]?.messageId ?? null,
+        loading: false,
+      });
+    } catch (error) {
+      console.error("Error loading moderation queue", error);
+      set({ loading: false });
+    }
   },
 
   addFlaggedMessage: (message) =>

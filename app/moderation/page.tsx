@@ -10,10 +10,9 @@ import ConnectionStatus, { type ConnectionState } from "./components/ConnectionS
 import StatsOverview from "./components/StatsOverview";
 import { useModerationStore } from "@/stores/useModerationStore";
 import { useShallow } from "zustand/react/shallow";
+import { getSocket } from "@/components/providers/RealtimeProvider";
 
 type ActionType = "approve" | "warn" | "mute" | "delete";
-
-const WS_URL = process.env.NEXT_PUBLIC_MODERATION_WS || "wss://api.safechat.ai/moderation/stream";
 
 export default function ModerationPage() {
   const { filters, flaggedMessages } = useModerationStore(
@@ -22,6 +21,7 @@ export default function ModerationPage() {
   const selectedMessageId = useModerationStore((state) => state.selectedMessageId);
   const addFlaggedMessage = useModerationStore((state) => state.addFlaggedMessage);
   const selectMessage = useModerationStore((state) => state.selectMessage);
+  const fetchFlaggedMessages = useModerationStore((state) => state.fetchFlaggedMessages);
   const setCategoryFilter = useModerationStore((state) => state.setCategoryFilter);
   const setStatusFilter = useModerationStore((state) => state.setStatusFilter);
   const setSearch = useModerationStore((state) => state.setSearch);
@@ -51,65 +51,32 @@ export default function ModerationPage() {
   }, [filteredMessages, selectMessage, selectedMessage]);
 
   useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    fetchFlaggedMessages().catch(() => {});
+  }, [fetchFlaggedMessages]);
 
-    const connect = () => {
+  useEffect(() => {
+    const socket = getSocket();
+    setConnectionStatus(socket.connected ? "connected" : "connecting");
+
+    const handleConnect = () => setConnectionStatus("connected");
+    const handleDisconnect = () => setConnectionStatus("disconnected");
+    const handleModeration = (payload: unknown) => {
       try {
-        ws = new WebSocket(WS_URL);
+        addFlaggedMessage(payload as any);
+        setLastEventAt(new Date().toISOString());
       } catch (error) {
-        console.error("Failed to open moderation websocket", error);
-        setConnectionStatus("disconnected");
-        return;
+        console.error("Failed to process moderation event", error);
       }
-
-      setConnectionStatus("connecting");
-
-      ws.onopen = () => setConnectionStatus("connected");
-      ws.onmessage = (event) => {
-        try {
-          // ⚠️ TODO: FASTAPI AI MODERATION INTEGRATION - MODERATOR SIDE
-          // WebSocket receives flagged messages from FastAPI AI moderation endpoint
-          // Expected data format from FastAPI:
-          // {
-          //   messageId: string,
-          //   senderId: string,
-          //   senderName: string,
-          //   content: string,
-          //   timestamp: string (ISO),
-          //   flaggedAt: string (ISO),
-          //   category: "hate_speech" | "harassment" | "violence" | "spam" | "other",
-          //   severity: "low" | "medium" | "high" | "critical",
-          //   toxicityScore: number (0-1),
-          //   aiReasoning: string,  // AI explanation of why it was flagged
-          //   emotion: string | null,
-          //   status: "pending" | "reviewed"
-          // }
-          // ⚠️ END FASTAPI INTEGRATION
-          const data = JSON.parse(event.data);
-          addFlaggedMessage(data);
-          setLastEventAt(new Date().toISOString());
-        } catch (error) {
-          console.error("Failed to parse moderation event", error);
-        }
-      };
-      ws.onerror = () => {
-        setConnectionStatus("disconnected");
-        ws?.close();
-      };
-      ws.onclose = () => {
-        setConnectionStatus("disconnected");
-        reconnectTimer = setTimeout(connect, 3500);
-      };
     };
 
-    connect();
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("moderation:flagged", handleModeration);
 
     return () => {
-      if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-      }
-      ws?.close();
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("moderation:flagged", handleModeration);
     };
   }, [addFlaggedMessage]);
 
@@ -132,6 +99,7 @@ export default function ModerationPage() {
           endpoint = "/api/moderation/warn";
           body = {
             userId: selectedMessage.senderId ?? selectedMessage.messageId,
+            messageId: selectedMessage.messageId,
             reason: selectedMessage.notes || "Moderator warning issued from dashboard",
           };
           break;
@@ -139,6 +107,7 @@ export default function ModerationPage() {
           endpoint = "/api/moderation/mute";
           body = {
             userId: selectedMessage.senderId ?? selectedMessage.messageId,
+            messageId: selectedMessage.messageId,
             duration: payload?.duration ?? "1h",
           };
           break;
@@ -160,7 +129,7 @@ export default function ModerationPage() {
         throw new Error(`Failed to ${action} message`);
       }
 
-      // ⚠️ TODO: FASTAPI AI MODERATION INTEGRATION - MODERATOR FEEDBACK
+      // TODO: FASTAPI AI MODERATION INTEGRATION - MODERATOR FEEDBACK
       // Send moderator decision back to FastAPI for ML model improvement
       // POST to: process.env.FASTAPI_FEEDBACK_URL || 'http://localhost:8000/api/moderation/feedback'
       // Payload: {
@@ -175,7 +144,7 @@ export default function ModerationPage() {
       //   timestamp: new Date().toISOString()
       // }
       // This feedback helps the AI model learn from moderator decisions
-      // ⚠️ END FASTAPI INTEGRATION
+      // END FASTAPI INTEGRATION
 
       markMessageStatus(selectedMessage.messageId, "reviewed");
       toast.success(
@@ -240,3 +209,4 @@ export default function ModerationPage() {
     </main>
   );
 }
+

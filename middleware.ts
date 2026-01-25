@@ -6,16 +6,9 @@ export default withAuth(
     const token = req.nextauth.token;
     const path = req.nextUrl.pathname;
 
-    // Moderation access (mods or admins)
+    // Moderation access (mods only)
     if (path.startsWith("/moderation")) {
-      if (!token?.role || (token.role !== "MODERATOR" && token.role !== "ADMIN")) {
-        return NextResponse.redirect(new URL("/", req.url));
-      }
-    }
-
-    // Admin-only routes
-    if (path.startsWith("/admin")) {
-      if (!token?.role || token.role !== "ADMIN") {
+      if (!token?.role || token.role !== "MODERATOR") {
         return NextResponse.redirect(new URL("/", req.url));
       }
     }
@@ -33,5 +26,5 @@ export default withAuth(
 );
 
 export const config = {
-  matcher: ["/chat/:path*", "/profile/:path*", "/moderation/:path*", "/admin/:path*"],
+  matcher: ["/chat/:path*", "/profile/:path*", "/moderation/:path*"],
 };

@@ -12,7 +12,7 @@ interface ProfileFormProps {
   username: string;
   email: string;
   dateJoined: Date;
-  role: "USER" | "MODERATOR" | "ADMIN";
+  role: "USER" | "MODERATOR";
   emailVerified?: boolean;
   onUpdate: (data: { username: string; email: string }) => void;
 }
@@ -42,8 +42,6 @@ export default function ProfileForm({
 
   const getRoleLabel = (role: string) => {
     switch (role) {
-      case "ADMIN":
-        return "Administrator";
       case "MODERATOR":
         return "Moderator";
       default:

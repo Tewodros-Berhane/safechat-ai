@@ -56,7 +56,7 @@ const features = [
   },
   {
     title: "Role-based safety",
-    description: "Fine-grained permissions, audit trails, and on-call alerts so admins stay in control.",
+    description: "Fine-grained permissions, audit trails, and on-call alerts so moderators stay in control.",
     icon: Users,
   },
 ];
