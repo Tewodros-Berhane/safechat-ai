@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import MessageInput from "./MessageInput";
 import MessageBubble from "./MessageBubble";
 import { useChatsStore } from "@/stores/useChatsStore";
@@ -32,6 +32,35 @@ export default function ChatWindow({ chatId }: ChatWindowProps) {
     lastSeen: undefined,
     ...otherUser,
   });
+
+  const renderedMessages = useMemo(() => {
+    return (chatMessages ?? []).map((msg) => {
+      const isOwn = msg.userId === user?.id;
+      const senderName = isOwn ? "You" : msg.user?.username || "Unknown";
+      const avatarUrl = msg.user?.profilePic || undefined;
+      const recipientId = isOwn ? otherUser?.id : user?.id;
+      const status = msg.status || "sent";
+      const hasBeenRead =
+        isOwn && recipientId
+          ? Boolean(
+              msg.readReceipts?.some((receipt) => receipt.userId === recipientId)
+            )
+          : false;
+
+      return (
+        <MessageBubble
+          key={msg.id}
+          text={msg.messageText}
+          senderName={senderName}
+          isOwn={isOwn}
+          timestamp={msg.createdAt}
+          avatarUrl={avatarUrl}
+          isRead={hasBeenRead}
+          status={status}
+        />
+      );
+    });
+  }, [chatMessages, otherUser?.id, user?.id]);
   useEffect(() => {
     fetchMessages(chatId);
   }, [chatId, fetchMessages]);
@@ -83,32 +112,7 @@ export default function ChatWindow({ chatId }: ChatWindowProps) {
           <div className="text-center text-slate-400 py-12 text-sm">Loading messages...</div>
         ) : (
           <>
-            {(chatMessages ?? []).map((msg) => {
-              const isOwn = msg.userId === user?.id;
-              const senderName = isOwn ? "You" : msg.user?.username || "Unknown";
-              const avatarUrl = msg.user?.profilePic || undefined;
-              const recipientId = isOwn ? otherUser?.id : user?.id;
-              const status = msg.status || "sent";
-              const hasBeenRead =
-                isOwn && recipientId
-                  ? Boolean(
-                      msg.readReceipts?.some((receipt) => receipt.userId === recipientId)
-                    )
-                  : false;
-
-              return (
-                <MessageBubble
-                  key={msg.id}
-                  text={msg.messageText}
-                  senderName={senderName}
-                  isOwn={isOwn}
-                  timestamp={msg.createdAt}
-                  avatarUrl={avatarUrl}
-                  isRead={hasBeenRead}
-                  status={status}
-                />
-              );
-            })}
+            {renderedMessages}
 
             {(chatMessages?.length ?? 0) === 0 && (
               <div className="text-center text-slate-400 py-12 text-sm">

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Camera, User, X } from "lucide-react";
 import { format } from "date-fns";
 import { getPresenceInfo } from "@/lib/presence";
+import { getRoleLabel } from "@/lib/roles";
 
 interface ProfileSidebarProps {
   isEditMode: boolean;
@@ -13,8 +14,8 @@ interface ProfileSidebarProps {
   name: string;
   username: string;
   isPrivate?: boolean;
-   isOnline?: boolean;
-   lastSeen?: string | null;
+  isOnline?: boolean;
+  lastSeen?: string | null;
   role: "USER" | "MODERATOR";
   dateJoined: Date;
   chatCount?: number;
@@ -52,15 +53,6 @@ export default function ProfileSidebar({
     // Reset input so same file can be selected again
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
-    }
-  };
-
-  const getRoleLabel = (role: string) => {
-    switch (role) {
-      case "MODERATOR":
-        return "Moderator";
-      default:
-        return "User";
     }
   };
 

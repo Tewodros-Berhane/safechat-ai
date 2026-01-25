@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { useChatsStore } from "@/stores/useChatsStore";
+import { useChatsStore, type Chat } from "@/stores/useChatsStore";
 import { useUserStore } from "@/stores/useUserStore";
 import {
   Dialog,
@@ -38,6 +38,92 @@ interface ChatSidebarProps {
   onSelectChat: (chatId: number) => void;
   selectedChat: number | null;
 }
+
+type ChatUser = Chat["user1"] | Chat["user2"] | null | undefined;
+
+interface ChatRowProps {
+  chat: Chat;
+  otherUser: ChatUser;
+  isSelected: boolean;
+  currentUserId?: number;
+  onSelectChat: (chatId: number) => void;
+}
+
+const ChatRow = memo(function ChatRow({
+  chat,
+  otherUser,
+  isSelected,
+  currentUserId,
+  onSelectChat,
+}: ChatRowProps) {
+  const displayName = otherUser?.username || "Unknown User";
+  const lastMessage = chat.lastMessage;
+  const lastMessageText = lastMessage?.messageText || "No messages yet";
+  const unreadCount = chat.unreadCount || 0;
+  const lastMessageTime = lastMessage
+    ? formatDistanceToNowStrict(new Date(lastMessage.createdAt), { addSuffix: false })
+    : null;
+  const isLastMessageFromUser = lastMessage?.userId === currentUserId;
+  const otherUserId = otherUser?.id;
+  const otherHasRead =
+    !!lastMessage &&
+    isLastMessageFromUser &&
+    !!lastMessage.readReceipts?.some((receipt) => receipt.userId === otherUserId);
+  const presence = getPresenceInfo({
+    isPrivate: otherUser?.isPrivate,
+    isOnline: otherUser?.isOnline,
+    lastSeen: otherUser?.lastSeen,
+  });
+
+  return (
+    <div
+      onClick={() => onSelectChat(chat.id)}
+      className={cn(
+        "cursor-pointer p-4 rounded-xl transition-all duration-150 border",
+        isSelected
+          ? "border-[#04C99B]/50 bg-[#E9F7F3]"
+          : "border-transparent bg-slate-50 hover:border-[#04C99B]/40 hover:bg-white"
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <div className="relative">
+          <Avatar className="h-11 w-11">
+            <AvatarImage src={otherUser?.profilePic || undefined} alt={displayName} />
+            <AvatarFallback className="bg-[#04C99B]/15 text-[#007AFF] font-semibold">
+              {displayName.charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          {!otherUser?.isPrivate && otherUser?.isOnline && (
+            <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center justify-between">
+            <p className="font-semibold text-slate-900 truncate">{displayName}</p>
+            {lastMessageTime && (
+              <span className="text-[11px] text-slate-400 ml-2">{lastMessageTime}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-1 text-sm text-slate-500 truncate">
+            {isLastMessageFromUser &&
+              (otherHasRead ? (
+                <CheckCheck className="h-4 w-4 text-[#04C99B]" aria-label="Read" />
+              ) : (
+                <Check className="h-4 w-4 text-slate-400" aria-label="Sent" />
+              ))}
+            <span className="truncate">{lastMessageText}</span>
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">{presence.text}</div>
+        </div>
+        {unreadCount > 0 && (
+          <div className="bg-[#007AFF] text-white text-xs font-semibold rounded-full min-w-[24px] h-6 flex items-center justify-center">
+            {unreadCount}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
 
 export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarProps) {
   const {
@@ -75,6 +161,16 @@ export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarP
   useEffect(() => {
     setSelectedChat(selectedChat);
   }, [selectedChat, setSelectedChat]);
+
+  const chatEntries = useMemo(() => {
+    if (!user) {
+      return chats.map((chat) => ({ chat, otherUser: null }));
+    }
+    return chats.map((chat) => ({
+      chat,
+      otherUser: getOtherUser(chat, user.id),
+    }));
+  }, [chats, getOtherUser, user?.id]);
 
   useEffect(() => {
     if (!isNewChatOpen) {
@@ -313,78 +409,16 @@ export default function ChatSidebar({ onSelectChat, selectedChat }: ChatSidebarP
           <div className="text-center text-slate-400 py-12 text-sm">Loading chats...</div>
         ) : (
           <>
-            {chats.map((chat) => {
-              const otherUser = user ? getOtherUser(chat, user.id) : null;
-              const displayName = otherUser?.username || "Unknown User";
-              const lastMessage = chat.lastMessage;
-              const lastMessageText = lastMessage?.messageText || "No messages yet";
-              const unreadCount = chat.unreadCount || 0;
-              const lastMessageTime = lastMessage
-                ? formatDistanceToNowStrict(new Date(lastMessage.createdAt), { addSuffix: false })
-                : null;
-              const isLastMessageFromUser = lastMessage?.userId === user?.id;
-              const otherUserId = otherUser?.id;
-              const otherHasRead =
-                !!lastMessage &&
-                isLastMessageFromUser &&
-                !!lastMessage.readReceipts?.some((receipt) => receipt.userId === otherUserId);
-              const presence = getPresenceInfo({
-                isPrivate: otherUser?.isPrivate,
-                isOnline: otherUser?.isOnline,
-                lastSeen: otherUser?.lastSeen,
-              });
-
-              return (
-                <div
-                  key={chat.id}
-                  onClick={() => onSelectChat(chat.id)}
-                  className={cn(
-                    "cursor-pointer p-4 rounded-xl transition-all duration-150 border",
-                    selectedChat === chat.id
-                      ? "border-[#04C99B]/50 bg-[#E9F7F3]"
-                      : "border-transparent bg-slate-50 hover:border-[#04C99B]/40 hover:bg-white"
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="relative">
-                      <Avatar className="h-11 w-11">
-                        <AvatarImage src={otherUser?.profilePic || undefined} alt={displayName} />
-                        <AvatarFallback className="bg-[#04C99B]/15 text-[#007AFF] font-semibold">
-                          {displayName.charAt(0).toUpperCase()}
-                        </AvatarFallback>
-                      </Avatar>
-                      {!otherUser?.isPrivate && otherUser?.isOnline && (
-                        <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <p className="font-semibold text-slate-900 truncate">{displayName}</p>
-                        {lastMessageTime && (
-                          <span className="text-[11px] text-slate-400 ml-2">{lastMessageTime}</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 text-sm text-slate-500 truncate">
-                        {isLastMessageFromUser && (
-                          otherHasRead ? (
-                            <CheckCheck className="h-4 w-4 text-[#04C99B]" aria-label="Read" />
-                          ) : (
-                            <Check className="h-4 w-4 text-slate-400" aria-label="Sent" />
-                          )
-                        )}
-                        <span className="truncate">{lastMessageText}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">{presence.text}</div>
-                    </div>
-                    {unreadCount > 0 && (
-                      <div className="bg-[#007AFF] text-white text-xs font-semibold rounded-full min-w-[24px] h-6 flex items-center justify-center">
-                        {unreadCount}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+            {chatEntries.map(({ chat, otherUser }) => (
+              <ChatRow
+                key={chat.id}
+                chat={chat}
+                otherUser={otherUser}
+                isSelected={selectedChat === chat.id}
+                currentUserId={user?.id}
+                onSelectChat={onSelectChat}
+              />
+            ))}
 
             {chats.length === 0 && (
               <div className="text-center text-slate-400 py-12 text-sm">

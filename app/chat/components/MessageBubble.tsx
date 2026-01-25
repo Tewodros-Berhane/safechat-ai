@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { AlertCircle, Check, CheckCheck, Loader2 } from "lucide-react";
@@ -15,7 +16,7 @@ interface MessageBubbleProps {
   status?: "pending" | "failed" | "sent";
 }
 
-export default function MessageBubble({
+function MessageBubble({
   text,
   senderName,
   isOwn,
@@ -89,3 +90,5 @@ export default function MessageBubble({
     </div>
   );
 }
+
+export default memo(MessageBubble);

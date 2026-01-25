@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { User, Mail, Calendar, Shield, CheckCircle2 } from "lucide-react";
 import { format } from "date-fns";
+import { getRoleLabel } from "@/lib/roles";
 
 interface ProfileFormProps {
   isEditMode: boolean;
@@ -30,6 +31,10 @@ export default function ProfileForm({
     email,
   });
 
+  useEffect(() => {
+    setFormData({ username, email });
+  }, [username, email]);
+
   const handleChange = (field: string, value: string) => {
     setFormData((prev) => ({ ...prev, [field]: value }));
   };
@@ -37,15 +42,6 @@ export default function ProfileForm({
   const handleBlur = () => {
     if (isEditMode) {
       onUpdate(formData);
-    }
-  };
-
-  const getRoleLabel = (role: string) => {
-    switch (role) {
-      case "MODERATOR":
-        return "Moderator";
-      default:
-        return "User";
     }
   };
 

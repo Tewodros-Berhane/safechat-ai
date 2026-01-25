@@ -270,7 +270,6 @@ export default function ProfilePage() {
               <div className="flex-1 space-y-6">
                 <ProfileForm
                   isEditMode={isEditMode}
-                  fullName={user.username}
                   username={user.username}
                   email={user.email}
                   dateJoined={new Date(user.createdAt)}
