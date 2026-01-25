@@ -1,6 +1,6 @@
 # SafeChat.AI
 
-SafeChat.AI is a modern Next.js application for real-time, AI-assisted messaging. It pairs a polished chat experience with guardrails like flagged-message workflows, friend controls, notifications, and presence so teams can keep conversations safe without slowing users down.
+SafeChat.AI is a modern Next.js application for real-time, AI-assisted messaging. It pairs a polished chat experience with guardrails like flagged-message workflows, friend controls, notifications, and presence to keep conversations safe without slowing users down.
 
 ## Features
 - Real-time direct messaging with message read receipts, online/offline presence, and a responsive chat UI.
