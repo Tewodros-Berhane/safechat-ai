@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireModeratorUser } from "@/lib/moderator-auth";
 import type { ModerationCategory } from "@/lib/moderation";
+import {
+  createRequestId,
+  logError,
+  withRequestId,
+  withTiming,
+} from "@/lib/observability";
 
 const categoryOptions: ModerationCategory[] = [
   "harassment",
@@ -24,58 +30,76 @@ const normalizeCategory = (value?: string | null): ModerationCategory => {
 };
 
 export async function GET() {
-  const moderator = await requireModeratorUser();
-  if (!moderator) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const requestId = createRequestId();
+  const route = "GET /api/moderation/queue";
+  const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);
 
-  const flagged = await prisma.flaggedMessage.findMany({
-    include: {
-      message: {
+  return withTiming(route, async () => {
+    try {
+      const moderator = await requireModeratorUser();
+      if (!moderator) {
+        return withId(NextResponse.json({ error: "Forbidden" }, { status: 403 }));
+      }
+
+      const flagged = await prisma.flaggedMessage.findMany({
         include: {
-          user: {
-            select: {
-              id: true,
-              username: true,
-              email: true,
+          message: {
+            include: {
+              user: {
+                select: {
+                  id: true,
+                  username: true,
+                  email: true,
+                },
+              },
             },
           },
         },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+        orderBy: { createdAt: "desc" },
+        take: 200,
+      });
 
-  const messages = flagged.map((item) => {
-    const category = normalizeCategory(item.toxicityCategory || item.message.toxicityCategory);
-    const status = item.flaggedById ? "reviewed" : "pending";
-    const score = item.confidence ?? item.message.toxicityScore ?? 0;
-    const sender =
-      item.message.user?.username ||
-      item.message.user?.email ||
-      `User ${item.message.userId}`;
+      const messages = flagged.map((item) => {
+        const category = normalizeCategory(item.toxicityCategory || item.message.toxicityCategory);
+        const status = item.flaggedById ? "reviewed" : "pending";
+        const score = item.confidence ?? item.message.toxicityScore ?? 0;
+        const sender =
+          item.message.user?.username ||
+          item.message.user?.email ||
+          `User ${item.message.userId}`;
 
-    return {
-      chatId: item.message.chatId,
-      messageId: item.messageId,
-      sender,
-      senderId: item.message.userId,
-      text: item.message.messageText,
-      score,
-      category,
-      timestamp: item.message.createdAt.toISOString(),
-      status,
-      origin: "ai" as const,
-      aiSummary: item.toxicityCategory
-        ? `AI flagged as ${category} (${Math.round(score * 100)}% confidence).`
-        : "AI flagged this message for review.",
-      notes: "",
-      context: [],
-    };
-  });
+        return {
+          chatId: item.message.chatId,
+          messageId: item.messageId,
+          sender,
+          senderId: item.message.userId,
+          text: item.message.messageText,
+          score,
+          category,
+          timestamp: item.message.createdAt.toISOString(),
+          status,
+          origin: "ai" as const,
+          aiSummary: item.toxicityCategory
+            ? `AI flagged as ${category} (${Math.round(score * 100)}% confidence).`
+            : "AI flagged this message for review.",
+          notes: "",
+          context: [],
+        };
+      });
 
-  return NextResponse.json({
-    messages,
+      return withId(
+        NextResponse.json({
+          messages,
+        })
+      );
+    } catch (error) {
+      logError(error, { requestId, route });
+      return withId(
+        NextResponse.json(
+          { error: "Failed to load moderation queue" },
+          { status: 500 }
+        )
+      );
+    }
   });
 }

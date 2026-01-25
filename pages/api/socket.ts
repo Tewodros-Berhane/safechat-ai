@@ -4,6 +4,7 @@ import { Server as IOServer } from "socket.io";
 import { prisma } from "@/lib/prisma";
 import { emitPresenceUpdate, getUserRoom, setSocketServer } from "@/lib/socket";
 import { getPresenceStore } from "@/lib/presence-store";
+import { recordMetric } from "@/lib/observability";
 
 export const config = {
   api: {
@@ -57,10 +58,12 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
     setSocketServer(io);
 
     io.on("connection", (socket) => {
+      const connectedAt = Date.now();
       const presenceStore = getPresenceStore();
 
       const registerHandler = async (userId?: number) => {
         if (!userId || socket.data.userId === userId) return;
+        const start = Date.now();
         socket.data.userId = userId;
         socket.join(getUserRoom(userId));
 
@@ -69,6 +72,8 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
         if (!previous?.isOnline) {
           await updatePresence(userId, true);
         }
+        recordMetric("socket.register", Date.now() - start);
+        recordMetric("socket.connect_to_register", Date.now() - connectedAt);
       };
 
       const heartbeatHandler = async (userId?: number) => {

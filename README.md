@@ -42,8 +42,10 @@ Optional (moderation)
 - `HF_FALLBACK_MODERATION_MODEL` - Fallback model (default `unitary/toxic-bert`).
 - `MODERATION_THRESHOLD` - Flagging threshold (default `0.85`).
 
-Optional (future phases)
-- Redis settings will be documented once rate limiting/presence is enabled (e.g., Upstash REST URL/token or `REDIS_URL`).
+Optional (Redis-backed features)
+- `UPSTASH_REDIS_REST_URL` - Upstash REST URL for rate limiting, presence, and moderation queue.
+- `UPSTASH_REDIS_REST_TOKEN` - Upstash REST token.
+If unset, Redis-backed features fall back to in-memory behavior (single-instance only).
 
 ## Getting Started
 Prerequisites: Node.js 18+, PostgreSQL, and SMTP credentials (Gmail app password or another provider). Hugging Face credentials are optional for moderation.
@@ -83,6 +85,12 @@ Visit `http://localhost:3000`.
 - `npm run build` - Create a production build.
 - `npm run start` - Run the production server.
 - `npm run lint` - Lint the codebase.
+- `npm run test` - Run Vitest once.
+- `npm run test:watch` - Run Vitest in watch mode.
+
+## Testing
+- Tests run with Vitest.
+- Any tests that touch Prisma require `DATABASE_URL` and a migrated database.
 
 ## Notes on Realtime & Auth
 - Realtime presence and events are served from `pages/api/socket.ts` at the `/_next` API layer. The client registers the authenticated user to receive presence and notification events.

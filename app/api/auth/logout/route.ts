@@ -1,9 +1,20 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import {
+  createRequestId,
+  logError,
+  withRequestId,
+  withTiming,
+} from "@/lib/observability";
 
 export async function POST() {
-  try {
-    const cookieStore = await cookies();
+  const requestId = createRequestId();
+  const route = "POST /api/auth/logout";
+  const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);
+
+  return withTiming(route, async () => {
+    try {
+      const cookieStore = await cookies();
     
     // Get all possible NextAuth cookie names
     const cookieNames = [
@@ -35,13 +46,13 @@ export async function POST() {
       });
     });
 
-    return response;
-  } catch (error) {
-    console.error("Logout error:", error);
-    return NextResponse.json(
-      { error: "Failed to logout" },
-      { status: 500 }
-    );
-  }
+      return withId(response);
+    } catch (error) {
+      logError(error, { requestId, route });
+      return withId(
+        NextResponse.json({ error: "Failed to logout" }, { status: 500 })
+      );
+    }
+  });
 }
 

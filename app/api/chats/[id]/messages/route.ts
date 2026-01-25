@@ -5,6 +5,12 @@ import { requireUser } from "@/lib/auth/guards";
 import { parsePaginationParams } from "@/lib/pagination";
 import { listMessagesPage, markMessagesRead } from "@/lib/messages";
 import { enqueueModerationJob } from "@/lib/queue/moderation";
+import {
+  createRequestId,
+  logError,
+  withRequestId,
+  withTiming,
+} from "@/lib/observability";
 
 const participantSelect = {
   select: {
@@ -59,89 +65,91 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> | { id: string } }
 ) {
-  try {
-    const user = await requireUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const requestId = createRequestId();
+  const route = "GET /api/chats/[id]/messages";
+  const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);
+  const respond = <T,>(body: T, init?: ResponseInit) => withId(NextResponse.json(body, init));
 
-    const resolvedParams = await Promise.resolve(params);
-    const chatId = Number(resolvedParams.id);
-    if (!Number.isFinite(chatId)) {
-      return NextResponse.json({ error: "Invalid chat id" }, { status: 400 });
-    }
+  return withTiming(route, async () => {
+    try {
+      const user = await requireUser();
+      if (!user) {
+        return respond({ error: "Unauthorized" }, { status: 401 });
+      }
 
-    // Verify user has access to this chat
-    const chat = await prisma.chat.findFirst({
-      where: {
-        id: chatId,
-        OR: [{ user1Id: user.id }, { user2Id: user.id }],
-      },
-      include: {
-        user1: participantSelect,
-        user2: participantSelect,
-      },
-    });
+      const resolvedParams = await Promise.resolve(params);
+      const chatId = Number(resolvedParams.id);
+      if (!Number.isFinite(chatId)) {
+        return respond({ error: "Invalid chat id" }, { status: 400 });
+      }
 
-    if (!chat) {
-      return NextResponse.json(
-        { error: "Chat not found or access denied" },
-        { status: 404 }
-      );
-    }
-
-    const { limit, cursor } = parsePaginationParams(
-      new URL(request.url).searchParams,
-      50
-    );
-
-    const page = await listMessagesPage(chatId, user.id, { limit, cursor });
-
-    const unreadMessageIds = page.items
-      .filter(
-        (msg) =>
-          msg.userId !== user.id &&
-          !msg.readReceipts.some((receipt) => receipt.userId === user.id)
-      )
-      .map((msg) => msg.id);
-
-    const receiptData = await markMessagesRead(user.id, chatId, unreadMessageIds);
-
-    if (receiptData.length > 0) {
-      receiptData.forEach((receipt) => {
-        const message = page.items.find((msg) => msg.id === receipt.messageId);
-        if (message) {
-          message.readReceipts.push({
-            userId: receipt.userId,
-            readAt: receipt.readAt.toISOString(),
-          });
-        }
+      // Verify user has access to this chat
+      const chat = await prisma.chat.findFirst({
+        where: {
+          id: chatId,
+          OR: [{ user1Id: user.id }, { user2Id: user.id }],
+        },
+        include: {
+          user1: participantSelect,
+          user2: participantSelect,
+        },
       });
 
-      const otherUserId = chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
-      if (otherUserId) {
-        emitToUser(otherUserId, "message:read", {
-          chatId,
-          receipts: receiptData.map((receipt) => ({
-            messageId: receipt.messageId,
-            userId: receipt.userId,
-            readAt: receipt.readAt.toISOString(),
-          })),
-        });
+      if (!chat) {
+        return respond({ error: "Chat not found or access denied" }, { status: 404 });
       }
-    }
 
-    return NextResponse.json({
-      messages: page.items,
-      nextCursor: page.nextCursor,
-    });
-  } catch (error) {
-    console.error("Error fetching messages:", error);
-    return NextResponse.json(
-      { error: "Failed to fetch messages" },
-      { status: 500 }
-    );
-  }
+      const { limit, cursor } = parsePaginationParams(
+        new URL(request.url).searchParams,
+        50
+      );
+
+      const page = await listMessagesPage(chatId, user.id, { limit, cursor });
+
+      const unreadMessageIds = page.items
+        .filter(
+          (msg) =>
+            msg.userId !== user.id &&
+            !msg.readReceipts.some((receipt) => receipt.userId === user.id)
+        )
+        .map((msg) => msg.id);
+
+      const receiptData = await markMessagesRead(user.id, chatId, unreadMessageIds);
+
+      if (receiptData.length > 0) {
+        receiptData.forEach((receipt) => {
+          const message = page.items.find((msg) => msg.id === receipt.messageId);
+          if (message) {
+            message.readReceipts.push({
+              userId: receipt.userId,
+              readAt: receipt.readAt.toISOString(),
+            });
+          }
+        });
+
+        const otherUserId =
+          chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
+        if (otherUserId) {
+          emitToUser(otherUserId, "message:read", {
+            chatId,
+            receipts: receiptData.map((receipt) => ({
+              messageId: receipt.messageId,
+              userId: receipt.userId,
+              readAt: receipt.readAt.toISOString(),
+            })),
+          });
+        }
+      }
+
+      return respond({
+        messages: page.items,
+        nextCursor: page.nextCursor,
+      });
+    } catch (error) {
+      logError(error, { requestId, route });
+      return respond({ error: "Failed to fetch messages" }, { status: 500 });
+    }
+  });
 }
 
 // POST send a new message
@@ -149,121 +157,123 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> | { id: string } }
 ) {
-  try {
-    const user = await requireUser();
-    if (!user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+  const requestId = createRequestId();
+  const route = "POST /api/chats/[id]/messages";
+  const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);
+  const respond = <T,>(body: T, init?: ResponseInit) => withId(NextResponse.json(body, init));
 
-    const resolvedParams = await Promise.resolve(params);
-    const chatId = Number(resolvedParams.id);
-    if (!Number.isFinite(chatId)) {
-      return NextResponse.json({ error: "Invalid chat id" }, { status: 400 });
-    }
+  return withTiming(route, async () => {
+    try {
+      const user = await requireUser();
+      if (!user) {
+        return respond({ error: "Unauthorized" }, { status: 401 });
+      }
 
-    // Verify user has access to this chat
-    const chat = await prisma.chat.findFirst({
-      where: {
-        id: chatId,
-        OR: [{ user1Id: user.id }, { user2Id: user.id }],
-      },
-      include: {
-        user1: participantSelect,
-        user2: participantSelect,
-      },
-    });
+      const resolvedParams = await Promise.resolve(params);
+      const chatId = Number(resolvedParams.id);
+      if (!Number.isFinite(chatId)) {
+        return respond({ error: "Invalid chat id" }, { status: 400 });
+      }
 
-    if (!chat) {
-      return NextResponse.json(
-        { error: "Chat not found or access denied" },
-        { status: 404 }
-      );
-    }
+      // Verify user has access to this chat
+      const chat = await prisma.chat.findFirst({
+        where: {
+          id: chatId,
+          OR: [{ user1Id: user.id }, { user2Id: user.id }],
+        },
+        include: {
+          user1: participantSelect,
+          user2: participantSelect,
+        },
+      });
 
-    const body = await request.json();
-    const { messageText } = body;
+      if (!chat) {
+        return respond({ error: "Chat not found or access denied" }, { status: 404 });
+      }
 
-    if (!messageText || typeof messageText !== "string" || messageText.trim().length === 0) {
-      return NextResponse.json(
-        { error: "Message text is required" },
-        { status: 400 }
-      );
-    }
+      const body = await request.json();
+      const { messageText } = body;
 
-    // Create the message
-    const message = await prisma.message.create({
-      data: {
+      if (
+        !messageText ||
+        typeof messageText !== "string" ||
+        messageText.trim().length === 0
+      ) {
+        return respond({ error: "Message text is required" }, { status: 400 });
+      }
+
+      // Create the message
+      const message = await prisma.message.create({
+        data: {
+          chatId,
+          userId: user.id,
+          messageText: messageText.trim(),
+        },
+        include: messageInclude,
+      });
+
+      enqueueModerationJob({
+        messageId: message.id,
         chatId,
         userId: user.id,
-        messageText: messageText.trim(),
-      },
-      include: messageInclude,
-    });
+        messageText: message.messageText,
+        createdAt: message.createdAt.toISOString(),
+      }).catch((error) => {
+        logError(error, { requestId, route, userId: user.id });
+      });
 
-    enqueueModerationJob({
-      messageId: message.id,
-      chatId,
-      userId: user.id,
-      messageText: message.messageText,
-      createdAt: message.createdAt.toISOString(),
-    }).catch((error) => {
-      console.error("Failed to enqueue moderation job:", error);
-    });
+      // Update chat's updatedAt timestamp
+      await prisma.chat.update({
+        where: { id: chatId },
+        data: { updatedAt: new Date() },
+      });
 
-    // Update chat's updatedAt timestamp
-    await prisma.chat.update({
-      where: { id: chatId },
-      data: { updatedAt: new Date() },
-    });
-
-    // Transform message
-    const transformedMessage = {
-      id: message.id,
-      chatId: message.chatId,
-      userId: message.userId,
-      messageText: message.messageText,
-      toxicityScore: message.toxicityScore,
-      toxicityCategory: message.toxicityCategory,
-      emotion: message.emotion,
-      isFlagged: message.isFlagged,
-      createdAt: message.createdAt.toISOString(),
-      user: serializeUser(message.user),
-      readReceipts: message.readReceipts.map((receipt) => ({
-        userId: receipt.userId,
-        readAt: receipt.readAt.toISOString(),
-      })),
-    };
-
-    if (chat) {
-      const recipientId = chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
-      const chatPreview = {
-        id: chat.id,
-        user1Id: chat.user1Id,
-        user2Id: chat.user2Id,
-        type: chat.type,
-        title: chat.title,
-        createdAt: chat.createdAt.toISOString(),
-        updatedAt: transformedMessage.createdAt,
-        user1: serializeUser(chat.user1),
-        user2: serializeUser(chat.user2),
-        lastMessage: transformedMessage,
+      // Transform message
+      const transformedMessage = {
+        id: message.id,
+        chatId: message.chatId,
+        userId: message.userId,
+        messageText: message.messageText,
+        toxicityScore: message.toxicityScore,
+        toxicityCategory: message.toxicityCategory,
+        emotion: message.emotion,
+        isFlagged: message.isFlagged,
+        createdAt: message.createdAt.toISOString(),
+        user: serializeUser(message.user),
+        readReceipts: message.readReceipts.map((receipt) => ({
+          userId: receipt.userId,
+          readAt: receipt.readAt.toISOString(),
+        })),
       };
 
-      if (recipientId) {
-        emitToUser(recipientId, "message:new", {
-          chatId,
-          message: transformedMessage,
-          chatPreview,
-        });
-      }
-    }
+      if (chat) {
+        const recipientId = chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
+        const chatPreview = {
+          id: chat.id,
+          user1Id: chat.user1Id,
+          user2Id: chat.user2Id,
+          type: chat.type,
+          title: chat.title,
+          createdAt: chat.createdAt.toISOString(),
+          updatedAt: transformedMessage.createdAt,
+          user1: serializeUser(chat.user1),
+          user2: serializeUser(chat.user2),
+          lastMessage: transformedMessage,
+        };
 
-    return NextResponse.json({ message: transformedMessage }, { status: 201 });
-  } catch (error) {
-    console.error("Error sending message:", error);
-    return NextResponse.json(
-      { error: "Failed to send message" },
-      { status: 500 }
-    );
-  }
+        if (recipientId) {
+          emitToUser(recipientId, "message:new", {
+            chatId,
+            message: transformedMessage,
+            chatPreview,
+          });
+        }
+      }
+
+      return respond({ message: transformedMessage }, { status: 201 });
+    } catch (error) {
+      logError(error, { requestId, route });
+      return respond({ error: "Failed to send message" }, { status: 500 });
+    }
+  });
 }

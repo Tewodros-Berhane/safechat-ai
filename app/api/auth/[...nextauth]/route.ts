@@ -6,6 +6,13 @@ import type { NextAuthOptions } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { parseLoginInput } from "@/lib/validation/auth";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
+import { NextResponse } from "next/server";
+import {
+  createRequestId,
+  logError,
+  withRequestId,
+  withTiming,
+} from "@/lib/observability";
 
 export const authOptions: NextAuthOptions = {
   adapter: PrismaAdapter(prisma),
@@ -87,4 +94,28 @@ export const authOptions: NextAuthOptions = {
 
 const handler = NextAuth(authOptions);
 
-export { handler as GET, handler as POST };
+const wrapAuthHandler = async (method: string, request: Request) => {
+  const requestId = createRequestId();
+  const route = `${method} /api/auth`;
+  const withId = <T,>(response: NextResponse<T>) => withRequestId(response, requestId);
+
+  return withTiming(route, async () => {
+    try {
+      const response = (await handler(request as any)) as NextResponse;
+      return withId(response);
+    } catch (error) {
+      logError(error, { requestId, route });
+      return withId(
+        NextResponse.json({ error: "Authentication failed" }, { status: 500 })
+      );
+    }
+  });
+};
+
+export async function GET(request: Request) {
+  return wrapAuthHandler("GET", request);
+}
+
+export async function POST(request: Request) {
+  return wrapAuthHandler("POST", request);
+}
