@@ -1,12 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
-import {
-  buildMessageContext,
-  emitFlaggedMessageToModerators,
-  runModerationCheck,
-} from "@/lib/moderation";
 import { requireUser } from "@/lib/auth/guards";
+import { parsePaginationParams } from "@/lib/pagination";
+import { listMessagesPage, markMessagesRead } from "@/lib/messages";
+import { enqueueModerationJob } from "@/lib/queue/moderation";
 
 const participantSelect = {
   select: {
@@ -68,7 +66,10 @@ export async function GET(
     }
 
     const resolvedParams = await Promise.resolve(params);
-    const chatId = parseInt(resolvedParams.id);
+    const chatId = Number(resolvedParams.id);
+    if (!Number.isFinite(chatId)) {
+      return NextResponse.json({ error: "Invalid chat id" }, { status: 400 });
+    }
 
     // Verify user has access to this chat
     const chat = await prisma.chat.findFirst({
@@ -89,31 +90,14 @@ export async function GET(
       );
     }
 
-    // Fetch all messages for the chat
-    const messages = await prisma.message.findMany({
-      where: { chatId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            username: true,
-            profilePic: true,
-            isPrivate: true,
-            isOnline: true,
-            lastSeen: true,
-          },
-        },
-        readReceipts: {
-          select: {
-            userId: true,
-            readAt: true,
-          },
-        },
-      },
-      orderBy: { createdAt: "asc" },
-    });
+    const { limit, cursor } = parsePaginationParams(
+      new URL(request.url).searchParams,
+      50
+    );
 
-    const unreadMessageIds = messages
+    const page = await listMessagesPage(chatId, user.id, { limit, cursor });
+
+    const unreadMessageIds = page.items
       .filter(
         (msg) =>
           msg.userId !== user.id &&
@@ -121,33 +105,20 @@ export async function GET(
       )
       .map((msg) => msg.id);
 
-    if (unreadMessageIds.length > 0) {
-      const receiptData = unreadMessageIds.map((messageId) => ({
-        messageId,
-        userId: user.id,
-        readAt: new Date(),
-      }));
+    const receiptData = await markMessagesRead(user.id, chatId, unreadMessageIds);
 
-      await prisma.messageReadReceipt.createMany({
-        data: receiptData,
-        skipDuplicates: true,
-      });
-
+    if (receiptData.length > 0) {
       receiptData.forEach((receipt) => {
-        const message = messages.find((msg) => msg.id === receipt.messageId);
+        const message = page.items.find((msg) => msg.id === receipt.messageId);
         if (message) {
           message.readReceipts.push({
             userId: receipt.userId,
-            readAt: receipt.readAt,
+            readAt: receipt.readAt.toISOString(),
           });
         }
       });
 
-      const otherUserId = chat
-        ? chat.user1Id === user.id
-          ? chat.user2Id
-          : chat.user1Id
-        : undefined;
+      const otherUserId = chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
       if (otherUserId) {
         emitToUser(otherUserId, "message:read", {
           chatId,
@@ -160,25 +131,10 @@ export async function GET(
       }
     }
 
-    // Transform messages to include user data
-    const transformedMessages = messages.map((msg) => ({
-      id: msg.id,
-      chatId: msg.chatId,
-      userId: msg.userId,
-      messageText: msg.messageText,
-      toxicityScore: msg.toxicityScore,
-      toxicityCategory: msg.toxicityCategory,
-      emotion: msg.emotion,
-      isFlagged: msg.isFlagged,
-      createdAt: msg.createdAt.toISOString(),
-      user: serializeUser(msg.user),
-      readReceipts: msg.readReceipts.map((receipt) => ({
-        userId: receipt.userId,
-        readAt: receipt.readAt.toISOString(),
-      })),
-    }));
-
-    return NextResponse.json({ messages: transformedMessages });
+    return NextResponse.json({
+      messages: page.items,
+      nextCursor: page.nextCursor,
+    });
   } catch (error) {
     console.error("Error fetching messages:", error);
     return NextResponse.json(
@@ -200,7 +156,10 @@ export async function POST(
     }
 
     const resolvedParams = await Promise.resolve(params);
-    const chatId = parseInt(resolvedParams.id);
+    const chatId = Number(resolvedParams.id);
+    if (!Number.isFinite(chatId)) {
+      return NextResponse.json({ error: "Invalid chat id" }, { status: 400 });
+    }
 
     // Verify user has access to this chat
     const chat = await prisma.chat.findFirst({
@@ -232,7 +191,7 @@ export async function POST(
     }
 
     // Create the message
-    let message = await prisma.message.create({
+    const message = await prisma.message.create({
       data: {
         chatId,
         userId: user.id,
@@ -241,63 +200,15 @@ export async function POST(
       include: messageInclude,
     });
 
-    // Fire-and-forget moderation after persisting to reduce send latency
-    const runModeration = async () => {
-      try {
-        const moderationResult = await runModerationCheck(message.messageText);
-        if (!moderationResult) {
-          return;
-        }
-
-        const updated = await prisma.message.update({
-          where: { id: message.id },
-          data: {
-            isFlagged: moderationResult.isFlagged,
-            toxicityScore: moderationResult.score,
-            toxicityCategory: moderationResult.category,
-          },
-          include: messageInclude,
-        });
-
-        if (moderationResult.isFlagged) {
-          await prisma.flaggedMessage.upsert({
-            where: { messageId: message.id },
-            update: {
-              toxicityCategory: moderationResult.category,
-              confidence: moderationResult.score,
-              flaggedById: null,
-            },
-            create: {
-              messageId: message.id,
-              userId: user.id,
-              toxicityCategory: moderationResult.category,
-              confidence: moderationResult.score,
-            },
-          });
-
-          const context = await buildMessageContext(chatId, 6);
-          const senderLabel = user.username || user.email || `User ${user.id}`;
-          await emitFlaggedMessageToModerators({
-            chatId,
-            messageId: message.id,
-            sender: senderLabel,
-            senderId: user.id,
-            text: updated.messageText,
-            score: moderationResult.score,
-            category: moderationResult.category,
-            timestamp: updated.createdAt.toISOString(),
-            status: "pending",
-            origin: "ai",
-            aiSummary: moderationResult.summary,
-            context,
-          });
-        }
-      } catch (error) {
-        console.error("Error while running moderation pipeline:", error);
-      }
-    };
-    // Intentionally not awaited to avoid blocking user send latency
-    void runModeration();
+    enqueueModerationJob({
+      messageId: message.id,
+      chatId,
+      userId: user.id,
+      messageText: message.messageText,
+      createdAt: message.createdAt.toISOString(),
+    }).catch((error) => {
+      console.error("Failed to enqueue moderation job:", error);
+    });
 
     // Update chat's updatedAt timestamp
     await prisma.chat.update({

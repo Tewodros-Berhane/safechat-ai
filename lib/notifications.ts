@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
+import type { PaginationParams, PageResult } from "@/lib/pagination";
 
 const userSelection = {
   select: {
@@ -41,4 +42,29 @@ export async function createRealtimeNotification(
   const payload = JSON.parse(JSON.stringify(notification));
   emitToUser(notification.userId, "notification:new", { notification: payload });
   return notification;
+}
+
+export async function listNotificationsPage(
+  userId: number,
+  params: PaginationParams,
+  unreadOnly: boolean
+): Promise<PageResult<NotificationWithRelations>> {
+  const take = params.limit + 1;
+  const notifications = await prisma.notification.findMany({
+    where: {
+      userId,
+      ...(unreadOnly ? { isRead: false } : {}),
+    },
+    include: notificationInclude,
+    orderBy: { id: "desc" },
+    cursor: params.cursor ? { id: params.cursor } : undefined,
+    skip: params.cursor ? 1 : 0,
+    take,
+  });
+
+  const hasMore = notifications.length > params.limit;
+  const page = hasMore ? notifications.slice(0, params.limit) : notifications;
+  const nextCursor = hasMore ? page[page.length - 1]?.id : undefined;
+
+  return { items: page, nextCursor };
 }

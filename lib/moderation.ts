@@ -227,6 +227,7 @@ export async function getModerators(): Promise<number[]> {
 }
 
 export async function buildMessageContext(chatId: number, limit = 5): Promise<ModerationContextItem[]> {
+  const safeLimit = Math.min(Math.max(1, limit), 20);
   const messages = await prisma.message.findMany({
     where: { chatId },
     include: {
@@ -239,7 +240,7 @@ export async function buildMessageContext(chatId: number, limit = 5): Promise<Mo
       },
     },
     orderBy: { createdAt: "desc" },
-    take: limit,
+    take: safeLimit,
   });
 
   return messages

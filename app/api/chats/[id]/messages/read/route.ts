@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
 import { requireUser } from "@/lib/auth/guards";
+import { markMessagesRead } from "@/lib/messages";
 
 export async function POST(
   request: Request,
@@ -14,7 +15,10 @@ export async function POST(
     }
 
     const resolvedParams = await Promise.resolve(params);
-    const chatId = parseInt(resolvedParams.id);
+    const chatId = Number(resolvedParams.id);
+    if (!Number.isFinite(chatId)) {
+      return NextResponse.json({ error: "Invalid chat id" }, { status: 400 });
+    }
 
     const chat = await prisma.chat.findFirst({
       where: {
@@ -37,40 +41,30 @@ export async function POST(
           .filter((id): id is number => !Number.isNaN(id))
       : undefined;
 
-    const messages = await prisma.message.findMany({
-      where: {
-        chatId,
-        userId: { not: user.id },
-        ...(messageIds?.length ? { id: { in: messageIds } } : {}),
-      },
-      select: {
-        id: true,
-        readReceipts: {
-          select: {
-            userId: true,
+    let targetIds = messageIds;
+    if (!targetIds || targetIds.length === 0) {
+      const recentUnread = await prisma.message.findMany({
+        where: {
+          chatId,
+          userId: { not: user.id },
+          readReceipts: {
+            none: {
+              userId: user.id,
+            },
           },
         },
-      },
-    });
-
-    const unreadMessageIds = messages
-      .filter((msg) => !msg.readReceipts.some((receipt) => receipt.userId === user.id))
-      .map((msg) => msg.id);
-
-    if (unreadMessageIds.length === 0) {
-      return NextResponse.json({ receipts: [] });
+        select: { id: true },
+        orderBy: { id: "desc" },
+        take: 50,
+      });
+      targetIds = recentUnread.map((msg) => msg.id);
     }
 
-    const receiptData = unreadMessageIds.map((messageId) => ({
-      messageId,
-      userId: user.id,
-      readAt: new Date(),
-    }));
+    const receiptData = await markMessagesRead(user.id, chatId, targetIds ?? []);
 
-    await prisma.messageReadReceipt.createMany({
-      data: receiptData,
-      skipDuplicates: true,
-    });
+    if (receiptData.length === 0) {
+      return NextResponse.json({ receipts: [] });
+    }
 
     const otherUserId = chat.user1Id === user.id ? chat.user2Id : chat.user1Id;
     if (otherUserId) {

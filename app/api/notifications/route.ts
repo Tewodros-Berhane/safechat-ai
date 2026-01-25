@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { notificationInclude } from "@/lib/notifications";
 import { requireUser } from "@/lib/auth/guards";
+import { parsePaginationParams } from "@/lib/pagination";
+import { listNotificationsPage } from "@/lib/notifications";
 
 // GET all notifications for the current user
 export async function GET(request: Request) {
@@ -11,14 +12,16 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Fetch all notifications for the user, ordered by newest first
-    const notifications = await prisma.notification.findMany({
-      where: { userId: user.id },
-      include: notificationInclude,
-      orderBy: { createdAt: "desc" },
-    });
+    const url = new URL(request.url);
+    const params = parsePaginationParams(url.searchParams, 50);
+    const unreadOnly = url.searchParams.get("unreadOnly") === "true";
 
-    return NextResponse.json({ notifications });
+    const page = await listNotificationsPage(user.id, params, unreadOnly);
+
+    return NextResponse.json({
+      notifications: page.items,
+      nextCursor: page.nextCursor,
+    });
   } catch (error) {
     console.error("Error fetching notifications:", error);
     const errorMessage = error instanceof Error ? error.message : "Unknown error";

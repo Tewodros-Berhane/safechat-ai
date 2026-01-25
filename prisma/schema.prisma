@@ -91,6 +91,8 @@ model Message {
   notifications    Notification[]
   readReceipts     MessageReadReceipt[]
   createdAt        DateTime        @default(now())
+
+  @@index([chatId, createdAt])
 }
 
 model FlaggedMessage {
@@ -104,6 +106,8 @@ model FlaggedMessage {
   toxicityCategory String?
   confidence       Float?
   createdAt        DateTime @default(now())
+
+  @@index([messageId])
 }
 
 model ModerationLog {
@@ -188,6 +192,8 @@ model Notification {
 
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 enum FriendRequestStatus {
@@ -208,6 +214,7 @@ model FriendRequest {
   updatedAt   DateTime            @updatedAt
 
   @@unique([requesterId, receiverId])
+  @@index([receiverId, status])
 }
 
 model Friendship {
@@ -230,4 +237,5 @@ model MessageReadReceipt {
   readAt    DateTime @default(now())
 
   @@unique([messageId, userId])
+  @@index([userId, messageId])
 }
