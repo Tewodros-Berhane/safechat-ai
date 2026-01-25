@@ -1,27 +1,8 @@
 import { Ratelimit } from "@upstash/ratelimit";
-import { Redis } from "@upstash/redis";
+import { getRedisClient } from "@/lib/redis";
 
 export type RateLimitResult = { ok: boolean; remaining: number; resetAt: number };
 export type RateLimitOptions = { key: string; limit: number; windowSeconds: number };
-
-let redisClient: Redis | null = null;
-let warnedMissingRedis = false;
-
-function getRedisClient() {
-  if (redisClient) {
-    return redisClient;
-  }
-  try {
-    redisClient = Redis.fromEnv();
-  } catch (error) {
-    if (!warnedMissingRedis) {
-      console.warn("Redis rate limiting not configured; allowing requests.", error);
-      warnedMissingRedis = true;
-    }
-    redisClient = null;
-  }
-  return redisClient;
-}
 
 const limiterCache = new Map<string, Ratelimit>();
 

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
-import { Redis } from "@upstash/redis";
 import { processModerationJob, type ModerationJob } from "@/lib/queue/moderation";
+import { requireRedisClient } from "@/lib/redis";
 
 const QUEUE_KEY = "queue:moderation";
 
 export async function POST(request: Request) {
-  let redis: Redis;
+  let redis;
   try {
-    redis = Redis.fromEnv();
+    redis = requireRedisClient();
   } catch (error) {
     console.error("Moderation worker Redis not configured:", error);
     return NextResponse.json(

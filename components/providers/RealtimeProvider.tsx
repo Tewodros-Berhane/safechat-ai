@@ -106,6 +106,16 @@ export default function RealtimeProvider() {
     }
     socketInstance.emit("register", user.id);
 
+    const handleConnect = () => {
+      socketInstance.emit("register", user.id);
+    };
+    socketInstance.on("connect", handleConnect);
+
+    const heartbeatInterval = window.setInterval(() => {
+      socketInstance.emit("presence:heartbeat", user.id);
+    }, 30000);
+    socketInstance.emit("presence:heartbeat", user.id);
+
     const markMessagesAsRead = async (chatId: number, messageIds: number[]) => {
       try {
         const response = await fetch(`/api/chats/${chatId}/messages/read`, {
@@ -254,6 +264,8 @@ export default function RealtimeProvider() {
     }
 
     return () => {
+      window.clearInterval(heartbeatInterval);
+      socketInstance.off("connect", handleConnect);
       socketInstance.off("message:new", handleMessage);
       socketInstance.off("message:read", handleMessageRead);
       socketInstance.off("notification:new", handleNotification);

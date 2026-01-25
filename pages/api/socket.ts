@@ -3,6 +3,7 @@ import type { NextApiResponse } from "next";
 import { Server as IOServer } from "socket.io";
 import { prisma } from "@/lib/prisma";
 import { emitPresenceUpdate, getUserRoom, setSocketServer } from "@/lib/socket";
+import { getPresenceStore } from "@/lib/presence-store";
 
 export const config = {
   api: {
@@ -18,31 +19,7 @@ type NextApiResponseServerIO = NextApiResponse & {
   };
 };
 
-const globalPresence = globalThis as unknown as {
-  presenceConnections?: Map<number, number>;
-};
-
-const presenceConnections =
-  globalPresence.presenceConnections || new Map<number, number>();
-globalPresence.presenceConnections = presenceConnections;
-
-const incrementConnection = (userId: number) => {
-  const count = presenceConnections.get(userId) || 0;
-  const next = count + 1;
-  presenceConnections.set(userId, next);
-  return next;
-};
-
-const decrementConnection = (userId: number) => {
-  const count = presenceConnections.get(userId) || 0;
-  const next = Math.max(0, count - 1);
-  if (next === 0) {
-    presenceConnections.delete(userId);
-  } else {
-    presenceConnections.set(userId, next);
-  }
-  return next;
-};
+const PRESENCE_TTL_SECONDS = 120;
 
 const updatePresence = async (userId: number, isOnline: boolean) => {
   try {
@@ -80,26 +57,43 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
     setSocketServer(io);
 
     io.on("connection", (socket) => {
+      const presenceStore = getPresenceStore();
+
       const registerHandler = async (userId?: number) => {
         if (!userId || socket.data.userId === userId) return;
         socket.data.userId = userId;
         socket.join(getUserRoom(userId));
 
-        const connectionCount = incrementConnection(userId);
-        if (connectionCount === 1) {
+        const previous = await presenceStore?.get(userId);
+        await presenceStore?.setOnline(userId, PRESENCE_TTL_SECONDS);
+        if (!previous?.isOnline) {
           await updatePresence(userId, true);
         }
       };
 
+      const heartbeatHandler = async (userId?: number) => {
+        if (!presenceStore) {
+          return;
+        }
+        const resolved = userId ?? (socket.data.userId as number | undefined);
+        if (!resolved) {
+          return;
+        }
+        const previous = await presenceStore?.get(resolved);
+        await presenceStore?.setOnline(resolved, PRESENCE_TTL_SECONDS);
+        if (!previous?.isOnline) {
+          await updatePresence(resolved, true);
+        }
+      };
+
       socket.on("register", registerHandler);
+      socket.on("presence:heartbeat", heartbeatHandler);
       socket.on("disconnect", async () => {
         const userId = socket.data.userId as number | undefined;
         if (userId) {
           socket.leave(getUserRoom(userId));
-          const remaining = decrementConnection(userId);
-          if (remaining === 0) {
-            await updatePresence(userId, false);
-          }
+          await presenceStore?.setOffline(userId);
+          await updatePresence(userId, false);
         }
       });
     });

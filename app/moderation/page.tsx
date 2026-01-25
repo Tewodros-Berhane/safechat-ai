@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import FlaggedMessageList from "./components/FlaggedMessageList";
 import MessageReviewPanel from "./components/MessageReviewPanel";
@@ -19,7 +19,6 @@ export default function ModerationPage() {
     useShallow((state) => ({ filters: state.filters, flaggedMessages: state.flaggedMessages }))
   );
   const selectedMessageId = useModerationStore((state) => state.selectedMessageId);
-  const addFlaggedMessage = useModerationStore((state) => state.addFlaggedMessage);
   const selectMessage = useModerationStore((state) => state.selectMessage);
   const fetchFlaggedMessages = useModerationStore((state) => state.fetchFlaggedMessages);
   const setCategoryFilter = useModerationStore((state) => state.setCategoryFilter);
@@ -60,25 +59,23 @@ export default function ModerationPage() {
 
     const handleConnect = () => setConnectionStatus("connected");
     const handleDisconnect = () => setConnectionStatus("disconnected");
-    const handleModeration = (payload: unknown) => {
-      try {
-        addFlaggedMessage(payload as any);
-        setLastEventAt(new Date().toISOString());
-      } catch (error) {
-        console.error("Failed to process moderation event", error);
-      }
-    };
 
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
-    socket.on("moderation:flagged", handleModeration);
 
     return () => {
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
-      socket.off("moderation:flagged", handleModeration);
     };
-  }, [addFlaggedMessage]);
+  }, []);
+
+  const previousCount = useRef(flaggedMessages.length);
+  useEffect(() => {
+    if (flaggedMessages.length > previousCount.current) {
+      setLastEventAt(new Date().toISOString());
+    }
+    previousCount.current = flaggedMessages.length;
+  }, [flaggedMessages.length]);
 
   const handleAction = async (action: ActionType, payload?: { duration?: string }) => {
     if (!selectedMessage) {

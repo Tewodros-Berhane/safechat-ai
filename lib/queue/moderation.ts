@@ -1,10 +1,10 @@
-import { Redis } from "@upstash/redis";
 import { prisma } from "@/lib/prisma";
 import {
   buildMessageContext,
   emitFlaggedMessageToModerators,
   runModerationCheck,
 } from "@/lib/moderation";
+import { getRedisClient } from "@/lib/redis";
 
 export type ModerationJob = {
   messageId: number;
@@ -15,24 +15,6 @@ export type ModerationJob = {
 };
 
 const QUEUE_KEY = "queue:moderation";
-let redisClient: Redis | null = null;
-let warnedMissingRedis = false;
-
-function getRedisClient() {
-  if (redisClient) {
-    return redisClient;
-  }
-  try {
-    redisClient = Redis.fromEnv();
-  } catch (error) {
-    if (!warnedMissingRedis) {
-      console.warn("Moderation queue Redis not configured; running inline.", error);
-      warnedMissingRedis = true;
-    }
-    redisClient = null;
-  }
-  return redisClient;
-}
 
 export async function enqueueModerationJob(job: ModerationJob): Promise<void> {
   const redis = getRedisClient();
