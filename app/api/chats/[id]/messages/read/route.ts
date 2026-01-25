@@ -1,64 +1,16 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "../../../../auth/[...nextauth]/route";
-import { cookies } from "next/headers";
-import { decode } from "next-auth/jwt";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
-
-async function getSessionFromRequest() {
-  try {
-    const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(
-      process.env.NODE_ENV === "production"
-        ? "__Secure-next-auth.session-token"
-        : "next-auth.session-token"
-    )?.value;
-
-    if (!sessionToken) {
-      return null;
-    }
-
-    const decoded = await decode({
-      token: sessionToken,
-      secret: process.env.NEXTAUTH_SECRET || "",
-    });
-
-    if (!decoded || !decoded.email) {
-      return null;
-    }
-
-    const exp = typeof decoded.exp === "number" ? decoded.exp : undefined;
-    return {
-      user: { email: decoded.email, id: decoded.sub },
-      expires: exp ? new Date(exp * 1000).toISOString() : new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Error decoding session:", error);
-    return null;
-  }
-}
+import { requireUser } from "@/lib/auth/guards";
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> | { id: string } }
 ) {
   try {
-    let session = await getServerSession(authOptions);
-    if (!session) {
-      session = await getSessionFromRequest();
-    }
-
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-    });
-
+    const user = await requireUser();
     if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const resolvedParams = await Promise.resolve(params);

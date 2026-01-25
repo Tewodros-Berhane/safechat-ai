@@ -1,72 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
-import { cookies } from "next/headers";
-import { decode } from "next-auth/jwt";
-import path from "path";
-import fs from "fs/promises";
 import { prisma } from "@/lib/prisma";
-
-// Helper function to get session from token
-async function getSessionFromRequest() {
-  try {
-    const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(
-      process.env.NODE_ENV === "production"
-        ? "__Secure-next-auth.session-token"
-        : "next-auth.session-token"
-    )?.value;
-
-    if (!sessionToken) {
-      return null;
-    }
-
-    const decoded = await decode({
-      token: sessionToken,
-      secret: process.env.NEXTAUTH_SECRET || "",
-    });
-
-    if (!decoded || !decoded.email) {
-      return null;
-    }
-
-    const exp = typeof decoded.exp === "number" ? decoded.exp : undefined;
-    return {
-      user: { email: decoded.email, id: decoded.sub },
-      expires: exp ? new Date(exp * 1000).toISOString() : new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Error decoding session:", error);
-    return null;
-  }
-}
+import { requireUser } from "@/lib/auth/guards";
+import { parseProfileInput } from "@/lib/validation/auth";
 
 // GET current user
 export async function GET() {
   try {
-    // Try getServerSession first
-    let session = await getServerSession(authOptions);
-
-    // If that doesn't work, try reading from cookies
-    if (!session) {
-      session = await getSessionFromRequest();
-    }
-
-    if (!session?.user?.email) {
+    const sessionUser = await requireUser();
+    if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Find user by email
     const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+      where: { id: sessionUser.id },
       select: {
         id: true,
         username: true,
         email: true,
         age: true,
         isPrivate: true,
-        isOnline: true,
-        lastSeen: true,
         isOnline: true,
         lastSeen: true,
         role: true,
@@ -111,86 +63,64 @@ export async function GET() {
 // PATCH update user
 export async function PATCH(request: NextRequest) {
   try {
-    // Try getServerSession first
-    let session = await getServerSession(authOptions);
-
-    // If that doesn't work, try reading from cookies
-    if (!session) {
-      session = await getSessionFromRequest();
-    }
-
-    if (!session?.user?.email) {
+    const sessionUser = await requireUser();
+    if (!sessionUser) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
-    });
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const contentType = request.headers.get("content-type") || "";
+    if (contentType.includes("multipart/form-data")) {
+      return NextResponse.json(
+        { error: "Direct uploads are no longer supported. Use signed uploads." },
+        { status: 400 }
+      );
     }
 
-    const contentType = request.headers.get("content-type") || "";
-    const previousProfilePic = user.profilePic;
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
 
     let username: string | undefined;
-    let age: number | undefined;
-    let isPrivate: boolean | undefined;
-    let profilePicPath: string | undefined;
-
-    if (contentType.includes("multipart/form-data")) {
-      const formData = await request.formData();
-      const usernameValue = formData.get("username");
-      const ageValue = formData.get("age");
-      const profilePic = formData.get("profilePic");
-      const isPrivateValue = formData.get("isPrivate");
-
-      username = typeof usernameValue === "string" && usernameValue.trim() ? usernameValue : undefined;
-      age = typeof ageValue === "string" && ageValue.trim() ? Number(ageValue) : undefined;
-      if (age !== undefined && Number.isNaN(age)) {
-        age = undefined;
+    let email: string | undefined;
+    if (body.username !== undefined || body.email !== undefined) {
+      try {
+        const parsed = parseProfileInput(body);
+        username = parsed.username;
+        email = parsed.email;
+      } catch (error) {
+        return NextResponse.json({ error: "Invalid profile input" }, { status: 400 });
       }
+    }
 
-      if (typeof isPrivateValue === "string" && isPrivateValue.length > 0) {
-        isPrivate = ["true", "1", "on"].includes(isPrivateValue.toLowerCase());
-      }
-
-      if (profilePic instanceof File) {
-        const arrayBuffer = await profilePic.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
-
-        const uploadDir = path.join(process.cwd(), "public", "uploads", "profiles");
-        await fs.mkdir(uploadDir, { recursive: true });
-
-        const ext = path.extname(profilePic.name) || ".png";
-        const fileName = `${user.id}-${Date.now()}${ext}`;
-        const filePath = path.join(uploadDir, fileName);
-
-        await fs.writeFile(filePath, buffer);
-        profilePicPath = `/uploads/profiles/${fileName}`;
-      }
-    } else {
-      const body = await request.json();
-      username = body.username;
-      age = typeof body.age === "number" ? body.age : undefined;
-      if (typeof body.isPrivate === "boolean") {
-        isPrivate = body.isPrivate;
-      }
-
-      // Accept direct path updates for future flexibility, but avoid storing base64 blobs.
-      if (body.profilePic && typeof body.profilePic === "string" && body.profilePic.startsWith("/")) {
-        profilePicPath = body.profilePic;
+    const age = typeof body.age === "number" && !Number.isNaN(body.age) ? body.age : undefined;
+    const isPrivate = typeof body.isPrivate === "boolean" ? body.isPrivate : undefined;
+    let profilePic: string | undefined;
+    if (typeof body.profilePic === "string" && body.profilePic.trim()) {
+      const trimmed = body.profilePic.trim();
+      if (trimmed.startsWith("http://") || trimmed.startsWith("https://") || trimmed.startsWith("/")) {
+        profilePic = trimmed;
       }
     }
 
     // Update user
+    if (
+      username === undefined &&
+      email === undefined &&
+      age === undefined &&
+      isPrivate === undefined &&
+      profilePic === undefined
+    ) {
+      return NextResponse.json({ error: "No profile updates provided" }, { status: 400 });
+    }
+
     const updatedUser = await prisma.user.update({
-      where: { id: user.id },
+      where: { id: sessionUser.id },
       data: {
         ...(username && { username }),
+        ...(email && { email }),
         ...(age !== undefined && { age }),
-        ...(profilePicPath !== undefined && { profilePic: profilePicPath }),
+        ...(profilePic !== undefined && { profilePic }),
         ...(isPrivate !== undefined && { isPrivate }),
       },
       select: {
@@ -205,18 +135,6 @@ export async function PATCH(request: NextRequest) {
         updatedAt: true,
       },
     });
-
-    // Clean up old profile image if we successfully saved a new one
-    if (
-      profilePicPath &&
-      previousProfilePic &&
-      previousProfilePic.startsWith("/uploads/profiles/")
-    ) {
-      const oldFilePath = path.join(process.cwd(), "public", previousProfilePic);
-      fs.unlink(oldFilePath).catch(() => {
-        // Ignore cleanup errors
-      });
-    }
 
     return NextResponse.json({ user: updatedUser });
   } catch (error) {

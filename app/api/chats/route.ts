@@ -1,11 +1,8 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
-import { cookies } from "next/headers";
-import { decode } from "next-auth/jwt";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
 import { createRealtimeNotification } from "@/lib/notifications";
+import { requireUser } from "@/lib/auth/guards";
 
 const chatUserSelect = {
   id: true,
@@ -49,56 +46,6 @@ const chatInclude = {
     },
   },
 };
-
-// Helper function to get session from token
-async function getSessionFromRequest() {
-  try {
-    const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(
-      process.env.NODE_ENV === "production"
-        ? "__Secure-next-auth.session-token"
-        : "next-auth.session-token"
-    )?.value;
-
-    if (!sessionToken) {
-      return null;
-    }
-
-    const decoded = await decode({
-      token: sessionToken,
-      secret: process.env.NEXTAUTH_SECRET || "",
-    });
-
-    if (!decoded || !decoded.email) {
-      return null;
-    }
-
-    const exp = typeof decoded.exp === "number" ? decoded.exp : undefined;
-    return {
-      user: { email: decoded.email, id: decoded.sub },
-      expires: exp ? new Date(exp * 1000).toISOString() : new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Error decoding session:", error);
-    return null;
-  }
-}
-
-async function getCurrentUser() {
-  let session = await getServerSession(authOptions);
-
-  if (!session) {
-    session = await getSessionFromRequest();
-  }
-
-  if (!session?.user?.email) {
-    return null;
-  }
-
-  return prisma.user.findUnique({
-    where: { email: session.user.email },
-  });
-}
 
 function transformChat(
   chat: Awaited<ReturnType<typeof prisma.chat.findFirst>>,
@@ -144,7 +91,7 @@ function transformChat(
 // GET all chats for the current user
 export async function GET() {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -202,7 +149,7 @@ export async function GET() {
 // POST create a new direct chat (respecting privacy rules)
 export async function POST(request: Request) {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth/next";
-import { authOptions } from "../auth/[...nextauth]/route";
-import { cookies } from "next/headers";
-import { decode } from "next-auth/jwt";
 import { prisma } from "@/lib/prisma";
 import { createRealtimeNotification } from "@/lib/notifications";
 import { FriendRequestStatus } from "@prisma/client";
+import { requireUser } from "@/lib/auth/guards";
 
 const userSelect = {
   id: true,
@@ -34,59 +31,9 @@ const serializeFriendUser = (
       } as SerializedFriendUser)
     : undefined;
 
-async function getSessionFromRequest() {
-  try {
-    const cookieStore = await cookies();
-    const sessionToken = cookieStore.get(
-      process.env.NODE_ENV === "production"
-        ? "__Secure-next-auth.session-token"
-        : "next-auth.session-token"
-    )?.value;
-
-    if (!sessionToken) {
-      return null;
-    }
-
-    const decoded = await decode({
-      token: sessionToken,
-      secret: process.env.NEXTAUTH_SECRET || "",
-    });
-
-    if (!decoded || !decoded.email) {
-      return null;
-    }
-
-    const exp = typeof decoded.exp === "number" ? decoded.exp : undefined;
-    return {
-      user: { email: decoded.email, id: decoded.sub },
-      expires: exp ? new Date(exp * 1000).toISOString() : new Date().toISOString(),
-    };
-  } catch (error) {
-    console.error("Error decoding session:", error);
-    return null;
-  }
-}
-
-async function getCurrentUser() {
-  let session = await getServerSession(authOptions);
-  if (!session) {
-    session = await getSessionFromRequest();
-  }
-
-  if (!session?.user?.email) {
-    return null;
-  }
-
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email },
-  });
-
-  return user;
-}
-
 export async function GET() {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -167,7 +114,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -292,7 +239,7 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -401,7 +348,7 @@ export async function PATCH(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const user = await getCurrentUser();
+    const user = await requireUser();
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }

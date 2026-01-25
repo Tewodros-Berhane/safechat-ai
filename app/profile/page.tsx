@@ -105,19 +105,47 @@ export default function ProfilePage() {
     }
 
     try {
-      const formData = new FormData();
-      formData.append("profilePic", pendingPhotoFile);
-
-      const response = await fetch("/api/user", {
-        method: "PATCH",
-        body: formData,
+      const uploadResponse = await fetch("/api/user/profile-photo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contentType: pendingPhotoFile.type,
+          contentLength: pendingPhotoFile.size,
+        }),
       });
 
-      if (!response.ok) {
+      if (!uploadResponse.ok) {
+        throw new Error("Failed to prepare profile photo upload");
+      }
+
+      const { upload } = await uploadResponse.json();
+      if (!upload?.uploadUrl || !upload?.publicUrl) {
+        throw new Error("Invalid upload response");
+      }
+
+      const putResponse = await fetch(upload.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": pendingPhotoFile.type,
+        },
+        body: pendingPhotoFile,
+      });
+
+      if (!putResponse.ok) {
+        throw new Error("Failed to upload profile photo");
+      }
+
+      const profileResponse = await fetch("/api/user", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profilePic: upload.publicUrl }),
+      });
+
+      if (!profileResponse.ok) {
         throw new Error("Failed to update profile photo");
       }
 
-      const result = await response.json();
+      const result = await profileResponse.json();
       updateUser(result.user);
       setPhotoPreview(null);
       setPendingPhotoFile(null);

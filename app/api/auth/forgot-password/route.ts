@@ -2,16 +2,43 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 import { sendPasswordResetEmail } from "@/lib/mailer";
+import { z } from "zod";
+import { getClientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
-  const { email } = await req.json();
+  const body = await req.json().catch(() => null);
+  const emailSchema = z.object({
+    email: z.string().trim().email().transform((value) => value.toLowerCase()),
+  });
 
-  if (!email)
+  let email: string;
+  try {
+    ({ email } = emailSchema.parse(body));
+  } catch (error) {
     return NextResponse.json({ error: "Email is required" }, { status: 400 });
+  }
+
+  const ip = getClientIp(req.headers);
+  const limit = await rateLimit({
+    key: `forgot:${ip}:${email}`,
+    limit: 5,
+    windowSeconds: 60,
+  });
+
+  if (!limit.ok) {
+    const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
+    return NextResponse.json(
+      { message: "If an account exists, a reset email has been sent." },
+      { status: 429, headers: { "Retry-After": retryAfter.toString() } }
+    );
+  }
 
   const user = await prisma.user.findUnique({ where: { email } });
-  if (!user)
-    return NextResponse.json({ error: "No account found for this email" }, { status: 404 });
+  if (!user) {
+    return NextResponse.json({
+      message: "If an account exists, a reset email has been sent.",
+    });
+  }
 
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + 1000 * 60 * 15); // 15 min
@@ -24,12 +51,11 @@ export async function POST(req: Request) {
 
   try {
     await sendPasswordResetEmail(email, resetLink);
-    return NextResponse.json({ message: "Password reset email sent successfully." });
   } catch (err) {
     console.error("Email sending failed:", err);
-    return NextResponse.json(
-      { error: "Failed to send reset email. Please try again later." },
-      { status: 500 }
-    );
   }
+
+  return NextResponse.json({
+    message: "If an account exists, a reset email has been sent.",
+  });
 }
