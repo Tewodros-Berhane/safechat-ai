@@ -46,3 +46,9 @@ next-env.d.ts
 /app/generated/prisma
 
 /public/uploads/profiles
+
+# notebook artifacts
+*.ipynb_checkpoints/
+Safechat.ai ipynb/safechat-checkpoints/
+Safechat.ai ipynb/safechat-v2-checkpoints/
+Safechat.ai ipynb/safechat-model-v2/
