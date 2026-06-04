@@ -143,6 +143,31 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
+      if (username !== undefined || email !== undefined) {
+        const existingIdentity = await prisma.user.findFirst({
+          where: {
+            id: { not: sessionUser.id },
+            OR: [
+              ...(username !== undefined ? [{ username }] : []),
+              ...(email !== undefined ? [{ email }] : []),
+            ],
+          },
+          select: { id: true, username: true, email: true },
+        });
+
+        if (existingIdentity?.username === username) {
+          return withId(
+            NextResponse.json({ error: "Username already exists" }, { status: 400 })
+          );
+        }
+
+        if (existingIdentity?.email === email) {
+          return withId(
+            NextResponse.json({ error: "Email already exists" }, { status: 400 })
+          );
+        }
+      }
+
       const updatedUser = await prisma.user.update({
         where: { id: sessionUser.id },
         data: {
