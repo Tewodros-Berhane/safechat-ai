@@ -10,6 +10,20 @@ import {
   withTiming,
 } from "@/lib/observability";
 
+const publicUserSelect = {
+  id: true,
+  username: true,
+  email: true,
+  age: true,
+  isPrivate: true,
+  isOnline: true,
+  lastSeen: true,
+  role: true,
+  profilePic: true,
+  createdAt: true,
+  updatedAt: true,
+};
+
 export async function POST(req: Request) {
   const requestId = createRequestId();
   const route = "POST /api/auth/signup";
@@ -53,6 +67,15 @@ export async function POST(req: Request) {
         );
       }
 
+      const existingUsername = await prisma.user.findUnique({
+        where: { username: input.username },
+      });
+      if (existingUsername) {
+        return withId(
+          NextResponse.json({ error: "Username already exists" }, { status: 400 })
+        );
+      }
+
       const hashedPassword = await bcrypt.hash(input.password, 10);
 
       const newUser = await prisma.user.create({
@@ -62,6 +85,7 @@ export async function POST(req: Request) {
           passwordHash: hashedPassword,
           isPrivate: false,
         },
+        select: publicUserSelect,
       });
 
       return withId(NextResponse.json({ success: true, user: newUser }));
