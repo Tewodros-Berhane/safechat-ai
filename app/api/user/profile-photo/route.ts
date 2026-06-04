@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth/guards";
-import { createProfilePhotoUpload } from "@/lib/storage/profile-photo";
+import {
+  createProfilePhotoUpload,
+  ProfilePhotoValidationError,
+} from "@/lib/storage/profile-photo";
 import {
   createRequestId,
   logError,
@@ -45,6 +48,12 @@ export async function POST(request: Request) {
 
       return withId(NextResponse.json({ upload }));
     } catch (error) {
+      if (error instanceof ProfilePhotoValidationError) {
+        return withId(
+          NextResponse.json({ error: error.message }, { status: 400 })
+        );
+      }
+
       logError(error, { requestId, route });
       return withId(
         NextResponse.json({ error: "Failed to create upload URL" }, { status: 500 })

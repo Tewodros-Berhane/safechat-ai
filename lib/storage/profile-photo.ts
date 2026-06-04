@@ -9,6 +9,13 @@ export type SignedUpload = {
   expiresAt: string;
 };
 
+export class ProfilePhotoValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProfilePhotoValidationError";
+  }
+}
+
 const MAX_BYTES = 5 * 1024 * 1024;
 const ALLOWED_TYPES = new Map<string, string>([
   ["image/jpeg", "jpg"],
@@ -71,15 +78,15 @@ export async function createProfilePhotoUpload(
 ): Promise<SignedUpload> {
   const extension = getExtension(contentType);
   if (!extension) {
-    throw new Error("Unsupported profile photo content type");
+    throw new ProfilePhotoValidationError("Unsupported profile photo content type");
   }
 
   if (!Number.isFinite(contentLength) || contentLength <= 0) {
-    throw new Error("Invalid profile photo size");
+    throw new ProfilePhotoValidationError("Invalid profile photo size");
   }
 
   if (contentLength > MAX_BYTES) {
-    throw new Error("Profile photo exceeds size limit");
+    throw new ProfilePhotoValidationError("Profile photo exceeds size limit");
   }
 
   const { client, bucket, publicBaseUrl, expiresInSeconds } = getStorageConfig();
