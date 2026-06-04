@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { createRealtimeNotification } from "@/lib/notifications";
 import { FriendRequestStatus } from "@prisma/client";
 import { requireUser } from "@/lib/auth/guards";
+import { getInactiveUserError } from "@/lib/auth/user-status";
 import {
   createRequestId,
   logError,
@@ -133,6 +134,10 @@ export async function POST(request: NextRequest) {
       const user = await requireUser();
       if (!user) {
         return respond({ error: "Unauthorized" }, { status: 401 });
+      }
+      const inactiveError = getInactiveUserError(user);
+      if (inactiveError) {
+        return respond({ error: inactiveError }, { status: 403 });
       }
 
       const body = await request.json().catch(() => null);

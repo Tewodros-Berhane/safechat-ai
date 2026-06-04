@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { emitToUser } from "@/lib/socket";
 import { requireUser } from "@/lib/auth/guards";
+import { getInactiveUserError } from "@/lib/auth/user-status";
 import { parsePaginationParams } from "@/lib/pagination";
 import { listMessagesPage, markMessagesRead } from "@/lib/messages";
 import { enqueueModerationJob } from "@/lib/queue/moderation";
@@ -167,6 +168,10 @@ export async function POST(
       const user = await requireUser();
       if (!user) {
         return respond({ error: "Unauthorized" }, { status: 401 });
+      }
+      const inactiveError = getInactiveUserError(user);
+      if (inactiveError) {
+        return respond({ error: inactiveError }, { status: 403 });
       }
 
       const resolvedParams = await Promise.resolve(params);
