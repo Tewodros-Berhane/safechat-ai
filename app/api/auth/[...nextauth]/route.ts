@@ -6,6 +6,7 @@ import type { NextAuthOptions } from "next-auth";
 import { prisma } from "@/lib/prisma";
 import { parseLoginInput } from "@/lib/validation/auth";
 import { getClientIp, rateLimit } from "@/lib/rate-limit";
+import { getInactiveUserError } from "@/lib/auth/user-status";
 import { NextResponse } from "next/server";
 import {
   createRequestId,
@@ -47,6 +48,9 @@ export const authOptions: NextAuthOptions = {
         });
 
         if (!user) throw new Error("User not found");
+
+        const inactiveError = getInactiveUserError(user);
+        if (inactiveError) throw new Error(inactiveError);
 
         const isValid = await bcrypt.compare(input.password, user.passwordHash);
         if (!isValid) throw new Error("Invalid password");
