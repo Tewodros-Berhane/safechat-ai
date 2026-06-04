@@ -10,6 +10,7 @@ import {
 } from "@/stores/useNotificationsStore";
 import { useFriendsStore } from "@/stores/useFriendsStore";
 import { useModerationStore, type FlaggedMessage } from "@/stores/useModerationStore";
+import { getVisiblePresenceUpdate } from "@/lib/socket-presence";
 
 interface MessageEventPayload {
   chatId: number;
@@ -226,21 +227,26 @@ export default function RealtimeProvider() {
     };
 
     const handlePresence = (payload: PresencePayload) => {
+      const visiblePresence = getVisiblePresenceUpdate(payload);
+      if (!visiblePresence) {
+        return;
+      }
+
       const { updateUserPresence } = useChatsStore.getState();
-      updateUserPresence(payload.userId, {
-        isOnline: payload.isOnline,
-        lastSeen: payload.lastSeen,
+      updateUserPresence(visiblePresence.userId, {
+        isOnline: visiblePresence.isOnline,
+        lastSeen: visiblePresence.lastSeen,
       });
 
-      useFriendsStore.getState().updatePresence(payload.userId, {
-        isOnline: payload.isOnline,
-        lastSeen: payload.lastSeen,
+      useFriendsStore.getState().updatePresence(visiblePresence.userId, {
+        isOnline: visiblePresence.isOnline,
+        lastSeen: visiblePresence.lastSeen,
       });
 
-      if (user && payload.userId === user.id) {
+      if (user && visiblePresence.userId === user.id) {
         useUserStore.getState().updateUser({
-          isOnline: payload.isOnline,
-          lastSeen: payload.lastSeen,
+          isOnline: visiblePresence.isOnline,
+          lastSeen: visiblePresence.lastSeen,
         });
       }
     };

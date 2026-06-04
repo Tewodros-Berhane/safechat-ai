@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { emitPresenceUpdate, getUserRoom, setSocketServer } from "@/lib/socket";
 import { getPresenceStore } from "@/lib/presence-store";
 import { recordMetric } from "@/lib/observability";
+import { parseSocketUserId, UserConnectionTracker } from "@/lib/socket-presence";
 
 export const config = {
   api: {
@@ -23,6 +24,7 @@ type NextApiResponseServerIO = NextApiResponse & {
 };
 
 const PRESENCE_TTL_SECONDS = 120;
+const connectionTracker = new UserConnectionTracker();
 
 const updatePresence = async (userId: number, isOnline: boolean) => {
   try {
@@ -64,15 +66,17 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
       const presenceStore = getPresenceStore();
 
       const registerHandler = async (userId?: number) => {
-        if (!userId || socket.data.userId === userId) return;
+        const parsedUserId = parseSocketUserId(userId);
+        if (!parsedUserId || socket.data.userId === parsedUserId) return;
         const start = Date.now();
-        socket.data.userId = userId;
-        socket.join(getUserRoom(userId));
+        socket.data.userId = parsedUserId;
+        socket.join(getUserRoom(parsedUserId));
 
-        const previous = await presenceStore?.get(userId);
-        await presenceStore?.setOnline(userId, PRESENCE_TTL_SECONDS);
-        if (!previous?.isOnline) {
-          await updatePresence(userId, true);
+        const isFirstConnection = connectionTracker.connect(parsedUserId, socket.id);
+        const previous = await presenceStore?.get(parsedUserId);
+        await presenceStore?.setOnline(parsedUserId, PRESENCE_TTL_SECONDS);
+        if (isFirstConnection && !previous?.isOnline) {
+          await updatePresence(parsedUserId, true);
         }
         recordMetric("socket.register", Date.now() - start);
         recordMetric("socket.connect_to_register", Date.now() - connectedAt);
@@ -82,7 +86,9 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
         if (!presenceStore) {
           return;
         }
-        const resolved = userId ?? (socket.data.userId as number | undefined);
+        const resolved = parseSocketUserId(
+          userId ?? (socket.data.userId as number | undefined)
+        );
         if (!resolved) {
           return;
         }
@@ -99,8 +105,11 @@ const handler = (_req: NextApiRequest, res: NextApiResponseServerIO) => {
         const userId = socket.data.userId as number | undefined;
         if (userId) {
           socket.leave(getUserRoom(userId));
-          await presenceStore?.setOffline(userId);
-          await updatePresence(userId, false);
+          const shouldMarkOffline = connectionTracker.disconnect(userId, socket.id);
+          if (shouldMarkOffline) {
+            await presenceStore?.setOffline(userId);
+            await updatePresence(userId, false);
+          }
         }
       });
     });
