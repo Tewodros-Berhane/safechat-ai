@@ -64,7 +64,9 @@ export async function POST(req: Request) {
         data: { passwordHash: hashedPassword },
       });
 
-      await prisma.passwordResetToken.delete({ where: { token: input.token } });
+      await prisma.passwordResetToken.deleteMany({
+        where: { userId: resetToken.userId },
+      });
 
       return withId(
         NextResponse.json({ message: "Password updated successfully" })
