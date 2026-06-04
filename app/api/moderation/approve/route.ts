@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireModeratorUser } from "@/lib/moderator-auth";
+import { parsePositiveIntegerId } from "@/lib/validation/ids";
 import {
   createRequestId,
   logError,
@@ -21,8 +22,8 @@ export async function POST(request: Request) {
       }
 
       const body = await request.json().catch(() => null);
-      const messageId = Number(body?.messageId);
-      if (!messageId || Number.isNaN(messageId)) {
+      const messageId = parsePositiveIntegerId(body?.messageId);
+      if (!messageId) {
         return withId(
           NextResponse.json({ error: "messageId is required" }, { status: 400 })
         );

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireModeratorUser } from "@/lib/moderator-auth";
 import { notifyUserModeration } from "@/lib/moderation";
+import { parsePositiveIntegerId } from "@/lib/validation/ids";
 import {
   createRequestId,
   logError,
@@ -22,14 +23,14 @@ export async function POST(request: Request) {
       }
 
       const body = await request.json().catch(() => null);
-      const messageId = Number(body?.messageId);
+      const messageId = parsePositiveIntegerId(body?.messageId);
       const providedUserId = Number(body?.userId);
       const duration =
         typeof body?.duration === "string" && body.duration.trim().length > 0
           ? body.duration.trim()
           : "1h";
 
-      if (!messageId || Number.isNaN(messageId)) {
+      if (!messageId) {
         return withId(
           NextResponse.json({ error: "messageId is required" }, { status: 400 })
         );
