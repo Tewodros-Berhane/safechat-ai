@@ -76,6 +76,11 @@ const SAFE_LABELS = [
   "normal",
 ];
 
+const normalizeModerationLabel = (label: string) =>
+  label.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+
+const SAFE_LABEL_SET = new Set(SAFE_LABELS.map(normalizeModerationLabel));
+
 const CATEGORY_MATCHERS: Array<[RegExp, ModerationCategory]> = [
   [/(self[-\s]?harm|suicide)/i, "self-harm"],
   [/(hate|identity[_-]?hate|racis|bigot)/i, "hate-speech"],
@@ -101,9 +106,8 @@ function mapLabelToCategory(label: string): ModerationCategory {
   return "other";
 }
 
-function isSafeLabel(label: string) {
-  const normalized = label.toLowerCase();
-  return SAFE_LABELS.some((safe) => normalized.includes(safe));
+export function isSafeModerationLabel(label: string) {
+  return SAFE_LABEL_SET.has(normalizeModerationLabel(label));
 }
 
 function pickTopPrediction(data: unknown): { label: string; score: number } | null {
@@ -198,7 +202,7 @@ export async function runModerationCheck(messageText: string): Promise<Moderatio
     }
 
     const category = mapLabelToCategory(top.label);
-    const safe = isSafeLabel(top.label);
+    const safe = isSafeModerationLabel(top.label);
     const isFlagged = !safe && top.score >= threshold && category !== "other";
     const summary = isFlagged
       ? `Flagged as ${category} with ${(top.score * 100).toFixed(1)}% confidence via ${usedModel}.`
