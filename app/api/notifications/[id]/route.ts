@@ -8,6 +8,15 @@ import {
   withTiming,
 } from "@/lib/observability";
 
+export function parseNotificationId(value: string): number | null {
+  if (!/^[1-9]\d*$/.test(value)) {
+    return null;
+  }
+
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
+
 // PATCH mark a specific notification as read
 export async function PATCH(
   request: Request,
@@ -25,7 +34,12 @@ export async function PATCH(
       }
 
       const resolvedParams = await Promise.resolve(params);
-      const notificationId = parseInt(resolvedParams.id);
+      const notificationId = parseNotificationId(resolvedParams.id);
+      if (!notificationId) {
+        return withId(
+          NextResponse.json({ error: "Invalid notification id" }, { status: 400 })
+        );
+      }
 
       // Verify notification belongs to user and update
       const notification = await prisma.notification.updateMany({
@@ -74,7 +88,12 @@ export async function DELETE(
       }
 
       const resolvedParams = await Promise.resolve(params);
-      const notificationId = parseInt(resolvedParams.id);
+      const notificationId = parseNotificationId(resolvedParams.id);
+      if (!notificationId) {
+        return withId(
+          NextResponse.json({ error: "Invalid notification id" }, { status: 400 })
+        );
+      }
 
       // Verify notification belongs to user and delete
       const notification = await prisma.notification.deleteMany({
